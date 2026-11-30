@@ -326,6 +326,8 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
     }
 
     # BẮN LỆNH THẬT LÊN EXNESS MT5
+    # 1. Nếu đang chạy trên máy tính Windows có MT5 terminal: Đặt lệnh trực tiếp
+    placed_direct = False
     if mt5_mgr:
         try:
             mt5_res = mt5_mgr.send_mt5_order(
@@ -340,9 +342,32 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
             if mt5_res and mt5_res.get('success'):
                 new_t['mt5_ticket'] = mt5_res.get('order')
                 new_t['mt5_volume'] = mt5_res.get('volume')
+                placed_direct = True
                 print(f"✅ Đã vào lệnh MT5 Exness thành công: Ticket {new_t['mt5_ticket']} | Vol={new_t['mt5_volume']}")
         except Exception as e_mt5:
-            print(f"❌ Lỗi gửi lệnh sang Exness MT5: {e_mt5}")
+            print(f"❌ Lỗi gửi lệnh sang Exness MT5 cục bộ: {e_mt5}")
+
+    # 2. Nếu đang chạy trên Cloud (Render Linux): Đẩy lệnh vào Redis Queue để MT5 Local Bridge tự động nhặt và khớp ngay lập tức!
+    if not placed_direct:
+        try:
+            order_action = {
+                'id': new_t['id'],
+                'action': 'OPEN_ORDER',
+                'asset': asset,
+                'signal': signal,
+                'entry_p': entry_price,
+                'sl_p': sl,
+                'tp_p': tp2,
+                'is_limit': (not is_filled),
+                'comment': f"{system[:10]}_{signal[:4]}",
+                'timestamp': time.time()
+            }
+            q = redis_get_json('coinradar:mt5_order_queue', []) or []
+            q.append(order_action)
+            redis_set_json('coinradar:mt5_order_queue', q)
+            print(f"📡 Đã đẩy lệnh {new_t['id']} vào Cloud-to-Local MT5 Queue!")
+        except Exception as e_q:
+            print(f"Lỗi đẩy queue MT5: {e_q}")
 
     trades.append(new_t)
     save_vip_trades(trades)
@@ -949,6 +974,10 @@ def handle_account_status(chat_id=None):
             except Exception as e_acc:
                 print(f"Lỗi lấy account_summary: {e_acc}")
 
+        # Nếu đang trên Cloud không có MT5 trực tiếp, thử đọc từ Redis sync của MT5 Local Bridge
+        if not acc_s:
+            acc_s = redis_get_json('coinradar:mt5_live_account_summary', None)
+
         trades = load_vip_trades()
         running_trades = [t for t in trades if t.get('is_filled', True) and t.get('status') in ['RUNNING', 'TP1_HIT_RISK_FREE', None]]
         pending_trades = [t for t in trades if not t.get('is_filled', True) or t.get('status') == 'PENDING_LIMIT']
@@ -1134,6 +1163,10 @@ def handle_check_vip_trades(chat_id=None):
                 acc_s = mt5_mgr.get_account_summary()
             except Exception as e_acc:
                 print(f"Lỗi lấy account_summary: {e_acc}")
+
+        # Nếu đang trên Cloud không có MT5 trực tiếp, thử đọc từ Redis sync của MT5 Local Bridge
+        if not acc_s:
+            acc_s = redis_get_json('coinradar:mt5_live_account_summary', None)
 
         if acc_s:
             pnl_float = acc_s.get('total_floating_pnl', 0.0)
