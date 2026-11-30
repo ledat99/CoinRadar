@@ -743,7 +743,8 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 🟢 Hệ thống đã giải phóng slot, chờ đón cơ hội đẹp tiếp theo!"""
                 else:
                     t['status'] = 'CLOSED_SL'
-                    t['profit'] = -round(curr_p - entry_p, dec)
+                    t['close_price'] = sl
+                    t['profit'] = -round(abs(sl - entry_p), dec)
                     msg = f"""⚠️ <b>[VIP CHẠM CẮT LỖ (SL) - BẢO VỆ TÀI KHOẢN]</b> ⚠️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
@@ -752,7 +753,7 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>Cắt Lỗ (SL Gốc):</b> <code>${orig_sl:,.{dec}f}</code>
 🎯 <b>TP1 Dự Kiến:</b> <code>${tp1:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-🛑 <b>Giá Hiện Tại Lúc Chạm SL:</b> <b>${curr_p:,.{dec}f}</b>
+🛑 <b>Giá Cắt Lỗ (SL Khớp):</b> <b>${sl:,.{dec}f}</b> <i>(Thị trường quét qua: ${curr_p:,.{dec}f})</i>
 🔥 <b>KẾT QUẢ: -{abs(t['profit']):,.{dec}f} {unit}</b>
 ━━━━━━━━━━━━━━━━━━
 🛡️ Đúng kỷ luật theo tôn chỉ FX DREAM: Sai là cắt ngay tại chóp râu M5, không gồng lỗ!
@@ -929,7 +930,8 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 🟢 Hệ thống đã giải phóng slot, chờ đón cơ hội đẹp tiếp theo!"""
                 else:
                     t['status'] = 'CLOSED_SL'
-                    t['profit'] = -round(entry_p - curr_p, dec)
+                    t['close_price'] = sl
+                    t['profit'] = -round(abs(entry_p - sl), dec)
                     msg = f"""⚠️ <b>[VIP CHẠM CẮT LỖ (SL) - BẢO VỆ TÀI KHOẢN]</b> ⚠️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
@@ -938,7 +940,7 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>Cắt Lỗ (SL Gốc):</b> <code>${orig_sl:,.{dec}f}</code>
 🎯 <b>TP1 Dự Kiến:</b> <code>${tp1:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-🛑 <b>Giá Hiện Tại Lúc Chạm SL:</b> <b>${curr_p:,.{dec}f}</b>
+🛑 <b>Giá Cắt Lỗ (SL Khớp):</b> <b>${sl:,.{dec}f}</b> <i>(Thị trường quét qua: ${curr_p:,.{dec}f})</i>
 🔥 <b>KẾT QUẢ: -{abs(t['profit']):,.{dec}f} {unit}</b>
 ━━━━━━━━━━━━━━━━━━
 🛡️ Đúng kỷ luật theo tôn chỉ FX DREAM: Sai là cắt ngay tại chóp râu M5, không gồng lỗ!
