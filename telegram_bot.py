@@ -928,9 +928,20 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
     save_vip_trades(remaining)
 
 def handle_account_status(chat_id=None):
-    """Báo cáo chi tiết số dư, tài sản (Equity), ký quỹ và danh sách lệnh đang chạy trên tài khoản Exness."""
+    """Báo cáo chi tiết số dư, tài sản (Equity), ký quỹ và danh sách lệnh đang chạy (TP, SL, PnL) trên tài khoản Exness."""
     try:
         now_dt = datetime.datetime.now(TZ_VN)
+        
+        # Lấy giá thị trường trực tiếp
+        try:
+            p_gold = float(get_oanda_klines('5', 1)[0][4]) if get_oanda_klines('5', 1) else 0.0
+        except Exception:
+            p_gold = 0.0
+        try:
+            p_btc = float(get_binance_ticker_price('BTCUSDT') or 0.0)
+        except Exception:
+            p_btc = 0.0
+
         acc_s = None
         if mt5_mgr:
             try:
@@ -944,52 +955,111 @@ def handle_account_status(chat_id=None):
         is_bot_on = get_bot_active_status()
         bot_state_txt = "🟢 ĐANG CHẠY TỰ ĐỘNG" if is_bot_on else "🔴 ĐANG TẠM DỪNG (OFF)"
 
+        # Tính toán Floating PnL và Equity dựa trên các lệnh Radar đang chạy
+        radar_floating_usd = 0.0
+        for t in running_trades:
+            is_gold = (t.get('asset') == 'GOLD')
+            curr_p = p_gold if is_gold else p_btc
+            entry_p = t.get('entry_price', 0)
+            sgn = t.get('signal', 'LONG')
+            diff = (curr_p - entry_p) if sgn == 'LONG' else (entry_p - curr_p)
+            # Khối lượng danh định ước tính theo Risk 1% (20u)
+            sl_dist = t.get('sl_dist') or abs(entry_p - t.get('sl', entry_p))
+            if sl_dist > 0:
+                pos_lot = t.get('mt5_volume') or (round(20.0 / (sl_dist * 100), 2) if is_gold else round(20.0 / sl_dist, 4))
+                trade_pnl_usd = diff * pos_lot * 100 if is_gold else diff * pos_lot
+            else:
+                trade_pnl_usd = 0.0
+            t['calc_floating_usd'] = trade_pnl_usd
+            t['calc_curr_p'] = curr_p
+            radar_floating_usd += trade_pnl_usd
+
+        # Xác định Balance và Equity thực tế
+        base_balance = acc_s['balance'] if acc_s else CONFIG['ACCOUNT_BALANCE']
+        base_currency = acc_s['currency'] if acc_s else 'USD'
+        if acc_s and acc_s.get('positions_count', 0) > 0:
+            total_float_usd = acc_s.get('total_floating_pnl', 0.0)
+            actual_equity = acc_s.get('equity', base_balance)
+        else:
+            total_float_usd = radar_floating_usd
+            actual_equity = base_balance + total_float_usd
+
+        pnl_f_sign = "+" if total_float_usd >= 0 else ""
+        pnl_f_emoji = "🟢" if total_float_usd >= 0 else "🔴"
+
         msg = f"""💼 <b>[BÁO CÁO TÀI SẢN & TRẠNG THÁI TÀI KHOẢN EXNESS]</b> 💼
 ━━━━━━━━━━━━━━━━━━
 ⏱️ <i>Cập nhật: {now_dt.strftime('%H:%M:%S %d/%m/%Y')}</i>
 🤖 <b>Trạng thái Bot:</b> <b>{bot_state_txt}</b>
-🎯 <b>Quy tắc Quản lý vốn:</b> <b>1.0% Vốn / Mỗi Lệnh</b> (Max: ${CONFIG['RISK_PER_TRADE_USD']:.1f})
+🏦 <b>Tài khoản:</b> <code>Exness-MT5Trial14</code> (ID: <code>416654611</code>)
+━━━━━━━━━━━━━━━━━━
+💰 <b>Số Dư Gốc (Balance):</b> <code>${base_balance:,.2f} {base_currency}</code>
+💎 <b>TỔNG TÀI SẢN THỰC TẾ (EQUITY):</b> <b>${actual_equity:,.2f} {base_currency}</b>
+{pnl_f_emoji} <b>LÃI / LỖ TẠM TÍNH (FLOATING PnL):</b> <b>{pnl_f_sign}${total_float_usd:,.2f} {base_currency}</b>
+🛡️ <b>Mức Quản Lý Vốn:</b> <b>1.0% Vốn (${CONFIG['RISK_PER_TRADE_USD']:.1f} USD / Lệnh)</b>
 ━━━━━━━━━━━━━━━━━━"""
 
-        if acc_s:
-            pnl_float = acc_s.get('total_floating_pnl', 0.0)
-            pnl_f_sign = "+" if pnl_float >= 0 else ""
-            pnl_f_emoji = "🟢" if pnl_float >= 0 else "🔴"
-            msg += f"""
-🏦 <b>Máy chủ:</b> <code>{acc_s['server']}</code> | <b>ID:</b> <code>{acc_s['login']}</code>
-💰 <b>Số Dư Ban Đầu (Balance):</b> <code>${acc_s['balance']:,.2f} {acc_s['currency']}</code>
-💎 <b>TÀI SẢN THỰC HIỆN TẠI (EQUITY):</b> <b>${acc_s['equity']:,.2f} {acc_s['currency']}</b>
-{pnl_f_emoji} <b>Tổng Lãi/Lỗ Đang Chạy (Floating):</b> <b>{pnl_f_sign}${pnl_float:,.2f} {acc_s['currency']}</b>
-🛡️ <b>Ký Quỹ Khả Dụng (Free Margin):</b> <code>${acc_s['margin_free']:,.2f}</code> (Đòn bẩy: 1:{acc_s['leverage']})
-━━━━━━━━━━━━━━━━━━"""
-            if acc_s.get('positions'):
-                msg += f"\n🔥 <b>DANH SÁCH LỆNH ĐANG CHẠY TRÊN SÀN ({acc_s['positions_count']} lệnh):</b>\n"
-                for i, p in enumerate(acc_s['positions'], 1):
-                    p_pnl = p['profit']
-                    p_sgn = "+" if p_pnl >= 0 else ""
-                    msg += (
-                        f"<b>{i}. {p['symbol']} - {p['type']}</b>\n"
-                        f"   • Khối lượng: <code>{p['volume']} lot</code>\n"
-                        f"   • 👉 Entry: <code>${p['open_price']:,.2f}</code> ➔ Giá hiện tại: <code>${p['current_price']:,.2f}</code>\n"
-                        f"   • 🛡️ SL: <code>${p['sl']:,.2f}</code> | 🎯 TP: <code>${p['tp']:,.2f}</code>\n"
-                        f"   • 💵 PnL tạm tính: <b>{p_sgn}${p_pnl:,.2f}</b>\n"
-                    )
-            else:
-                msg += "\n🟢 <i>Hiện không có lệnh nào đang chạy trên sàn Exness. Vốn an toàn 100%!</i>\n"
+        # 1. CHI TIẾT CÁC LỆNH ĐANG CHẠY (ENTRY, SL, TP1, TP2, FLOATING PNL)
+        if running_trades:
+            msg += f"\n🔥 <b>DANH SÁCH {len(running_trades)} LỆNH ĐANG CHẠY (FULL TP/SL):</b>\n"
+            for i, t in enumerate(running_trades, 1):
+                is_gold = (t.get('asset') == 'GOLD')
+                curr_p = t.get('calc_curr_p', p_gold if is_gold else p_btc)
+                dec = 2 if is_gold else 1
+                unit = "Giá" if is_gold else "USDT"
+                
+                sys_code = t.get('system', 'M5_SCALP')
+                if sys_code == 'H1_MANU':
+                    sys_name = "🔥 [MA NỮ ĐẢO NGƯỢC H1]"
+                elif sys_code == 'FIBO_WAVE':
+                    sys_name = "📐 [FIBO SÓNG HỒI M30]"
+                elif sys_code == 'THUAN_TRAN_M30':
+                    sys_name = "🥋 [THUẬN TRẦN ALA M30]"
+                else:
+                    sys_name = "⚡ [SCALP M5 - VOLUME PROFILE]"
 
-            if acc_s.get('pending_orders'):
-                msg += f"\n⏳ <b>LỆNH CHỜ (PENDING LIMIT) TRÊN SÀN ({acc_s['pending_count']} lệnh):</b>\n"
-                for i, o in enumerate(acc_s['pending_orders'], 1):
-                    msg += f"   • <b>{i}. {o['symbol']} {o['type']}</b> | Vol: <code>{o['volume']} lot</code> | Giá chờ: <code>${o['price_open']:,.2f}</code>\n"
+                sym_name = "🥇 Vàng (XAUUSD)" if is_gold else "👑 Bitcoin (BTC)"
+                sgn = "🔴 SHORT" if t.get('signal') == 'SHORT' else "🟢 LONG"
+                entry_p = t.get('entry_price', 0)
+                sl_p = t.get('sl', 0)
+                orig_sl = t.get('orig_sl', sl_p)
+                tp1_p = t.get('tp1', 0)
+                tp2_p = t.get('tp2', 0)
+                
+                # Tính chênh lệch giá & PnL
+                if t.get('signal') == 'SHORT':
+                    diff_pts = entry_p - curr_p
+                else:
+                    diff_pts = curr_p - entry_p
+                pts_sign = "+" if diff_pts >= 0 else ""
+                pts_emoji = "🟢" if diff_pts >= 0 else "🔴"
+                
+                usd_pnl = t.get('calc_floating_usd', 0.0)
+                usd_sign = "+" if usd_pnl >= 0 else ""
+
+                status_txt = "🛡️ ĐÃ DỜI BE (Ăn 50% TP1)" if t.get('tp1_hit') else ("🔒 ĐÃ KHÓA LÃI +0.8R" if t.get('locked_in') else "⏳ Đang gồng lãi")
+
+                msg += f"<b>{i}. {sym_name} {sys_name} - {sgn}</b>\n"
+                msg += f"   • 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> ➔ Giá hiện tại: <b>${curr_p:,.{dec}f}</b>\n"
+                msg += f"   • 🛡️ <b>SL:</b> <code>${sl_p:,.{dec}f}</code> | 🎯 <b>TP1:</b> <code>${tp1_p:,.{dec}f}</code> {'(✅)' if t.get('tp1_hit') else ''} | 🎯 <b>TP2:</b> <code>${tp2_p:,.{dec}f}</code>\n"
+                msg += f"   • {pts_emoji} <b>Lợi nhuận tạm tính:</b> <b>{pts_sign}{diff_pts:,.{dec}f} {unit}</b> (<b>{usd_sign}${usd_pnl:,.2f}</b>)\n"
+                msg += f"   • ⏱️ Khớp lúc: <code>{t.get('entry_time', '')}</code> | Trạng thái: <i>{status_txt}</i>\n\n"
         else:
-            msg += f"""
-💰 <b>Vốn danh định:</b> <b>${CONFIG['ACCOUNT_BALANCE']:,.2f} USD</b>
-🛡️ <b>Mức Risk cố định:</b> <b>1% (${CONFIG['RISK_PER_TRADE_USD']:,.1f} USD)</b>
-🔥 <b>Lệnh đang chạy (Bot Radar):</b> <b>{len(running_trades)} lệnh</b>
-⏳ <b>Lệnh chờ khớp Limit:</b> <b>{len(pending_trades)} lệnh</b>"""
+            msg += "\n🟢 <i>Hiện không có lệnh nào đang chạy. Vốn an toàn 100%!</i>\n"
 
-        msg += "\n━━━━━━━━━━━━━━━━━━\n"
-        msg += "💡 <i>Dữ liệu tài sản và khối lượng lot được đồng bộ trực tiếp từ cổng MT5 Exness mỗi khi bạn tra cứu!</i>"
+        # 2. DANH SÁCH LỆNH CHỜ (PENDING LIMIT)
+        if pending_trades:
+            msg += f"⏳ <b>LỆNH CHỜ LIMIT TRÊN SÀN ({len(pending_trades)} lệnh):</b>\n"
+            for i, t in enumerate(pending_trades, 1):
+                is_gold = (t.get('asset') == 'GOLD')
+                dec = 2 if is_gold else 1
+                sym_name = "🥇 Vàng" if is_gold else "👑 BTC"
+                sgn = "🔴 SELL LIMIT" if t.get('signal') == 'SHORT' else "🟢 BUY LIMIT"
+                msg += f"   • <b>{i}. {sym_name} {sgn}</b> tại <code>${t.get('entry_price', 0):,.{dec}f}</code> | SL: <code>${t.get('sl', 0):,.{dec}f}</code> | TP1: <code>${t.get('tp1', 0):,.{dec}f}</code>\n"
+            msg += "\n"
+
+        msg += "━━━━━━━━━━━━━━━━━━\n"
+        msg += "💡 <i>Tổng tài sản (Equity) và Lãi/Lỗ tạm tính được tính toán theo thời gian thực dựa trên nến thị trường live!</i>"
         send_telegram(msg, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
     except Exception as e:
         send_telegram(f"⚠️ Lỗi kiểm tra trạng thái tài khoản: {e}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
