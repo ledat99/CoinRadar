@@ -927,6 +927,73 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 
     save_vip_trades(remaining)
 
+def handle_account_status(chat_id=None):
+    """Báo cáo chi tiết số dư, tài sản (Equity), ký quỹ và danh sách lệnh đang chạy trên tài khoản Exness."""
+    try:
+        now_dt = datetime.datetime.now(TZ_VN)
+        acc_s = None
+        if mt5_mgr:
+            try:
+                acc_s = mt5_mgr.get_account_summary()
+            except Exception as e_acc:
+                print(f"Lỗi lấy account_summary: {e_acc}")
+
+        trades = load_vip_trades()
+        running_trades = [t for t in trades if t.get('is_filled', True) and t.get('status') in ['RUNNING', 'TP1_HIT_RISK_FREE', None]]
+        pending_trades = [t for t in trades if not t.get('is_filled', True) or t.get('status') == 'PENDING_LIMIT']
+        is_bot_on = get_bot_active_status()
+        bot_state_txt = "🟢 ĐANG CHẠY TỰ ĐỘNG" if is_bot_on else "🔴 ĐANG TẠM DỪNG (OFF)"
+
+        msg = f"""💼 <b>[BÁO CÁO TÀI SẢN & TRẠNG THÁI TÀI KHOẢN EXNESS]</b> 💼
+━━━━━━━━━━━━━━━━━━
+⏱️ <i>Cập nhật: {now_dt.strftime('%H:%M:%S %d/%m/%Y')}</i>
+🤖 <b>Trạng thái Bot:</b> <b>{bot_state_txt}</b>
+🎯 <b>Quy tắc Quản lý vốn:</b> <b>1.0% Vốn / Mỗi Lệnh</b> (Max: ${CONFIG['RISK_PER_TRADE_USD']:.1f})
+━━━━━━━━━━━━━━━━━━"""
+
+        if acc_s:
+            pnl_float = acc_s.get('total_floating_pnl', 0.0)
+            pnl_f_sign = "+" if pnl_float >= 0 else ""
+            pnl_f_emoji = "🟢" if pnl_float >= 0 else "🔴"
+            msg += f"""
+🏦 <b>Máy chủ:</b> <code>{acc_s['server']}</code> | <b>ID:</b> <code>{acc_s['login']}</code>
+💰 <b>Số Dư Ban Đầu (Balance):</b> <code>${acc_s['balance']:,.2f} {acc_s['currency']}</code>
+💎 <b>TÀI SẢN THỰC HIỆN TẠI (EQUITY):</b> <b>${acc_s['equity']:,.2f} {acc_s['currency']}</b>
+{pnl_f_emoji} <b>Tổng Lãi/Lỗ Đang Chạy (Floating):</b> <b>{pnl_f_sign}${pnl_float:,.2f} {acc_s['currency']}</b>
+🛡️ <b>Ký Quỹ Khả Dụng (Free Margin):</b> <code>${acc_s['margin_free']:,.2f}</code> (Đòn bẩy: 1:{acc_s['leverage']})
+━━━━━━━━━━━━━━━━━━"""
+            if acc_s.get('positions'):
+                msg += f"\n🔥 <b>DANH SÁCH LỆNH ĐANG CHẠY TRÊN SÀN ({acc_s['positions_count']} lệnh):</b>\n"
+                for i, p in enumerate(acc_s['positions'], 1):
+                    p_pnl = p['profit']
+                    p_sgn = "+" if p_pnl >= 0 else ""
+                    msg += (
+                        f"<b>{i}. {p['symbol']} - {p['type']}</b>\n"
+                        f"   • Khối lượng: <code>{p['volume']} lot</code>\n"
+                        f"   • 👉 Entry: <code>${p['open_price']:,.2f}</code> ➔ Giá hiện tại: <code>${p['current_price']:,.2f}</code>\n"
+                        f"   • 🛡️ SL: <code>${p['sl']:,.2f}</code> | 🎯 TP: <code>${p['tp']:,.2f}</code>\n"
+                        f"   • 💵 PnL tạm tính: <b>{p_sgn}${p_pnl:,.2f}</b>\n"
+                    )
+            else:
+                msg += "\n🟢 <i>Hiện không có lệnh nào đang chạy trên sàn Exness. Vốn an toàn 100%!</i>\n"
+
+            if acc_s.get('pending_orders'):
+                msg += f"\n⏳ <b>LỆNH CHỜ (PENDING LIMIT) TRÊN SÀN ({acc_s['pending_count']} lệnh):</b>\n"
+                for i, o in enumerate(acc_s['pending_orders'], 1):
+                    msg += f"   • <b>{i}. {o['symbol']} {o['type']}</b> | Vol: <code>{o['volume']} lot</code> | Giá chờ: <code>${o['price_open']:,.2f}</code>\n"
+        else:
+            msg += f"""
+💰 <b>Vốn danh định:</b> <b>${CONFIG['ACCOUNT_BALANCE']:,.2f} USD</b>
+🛡️ <b>Mức Risk cố định:</b> <b>1% (${CONFIG['RISK_PER_TRADE_USD']:,.1f} USD)</b>
+🔥 <b>Lệnh đang chạy (Bot Radar):</b> <b>{len(running_trades)} lệnh</b>
+⏳ <b>Lệnh chờ khớp Limit:</b> <b>{len(pending_trades)} lệnh</b>"""
+
+        msg += "\n━━━━━━━━━━━━━━━━━━\n"
+        msg += "💡 <i>Dữ liệu tài sản và khối lượng lot được đồng bộ trực tiếp từ cổng MT5 Exness mỗi khi bạn tra cứu!</i>"
+        send_telegram(msg, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+    except Exception as e:
+        send_telegram(f"⚠️ Lỗi kiểm tra trạng thái tài khoản: {e}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+
 def handle_check_vip_trades(chat_id=None):
     try:
         trades = load_vip_trades()
@@ -984,9 +1051,40 @@ def handle_check_vip_trades(chat_id=None):
         start_today_ts = now_dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         today_date_str = now_dt.strftime('%d/%m')
 
-        msg = "🔍 <b>[BÁO CÁO TRẠNG THÁI LỆNH: ĐANG VÀO - ĐANG CHẠY - ĐÃ CHỐT]</b>\n"
+        msg = "🔍 <b>[BÁO CÁO TRẠNG THÁI TÀI KHOẢN & LỆNH GIAO DỊCH]</b>\n"
         msg += "━━━━━━━━━━━━━━━━━━\n"
         msg += f"⏱️ <i>Cập nhật: {now_dt.strftime('%H:%M:%S %d/%m/%Y')}</i>\n"
+
+        # -------------------------------------------------------------
+        # 0. TRẠNG THÁI HIỆN TẠI CỦA TÀI KHOẢN (VỐN, EQUITY, LỆNH THỰC TẾ)
+        # -------------------------------------------------------------
+        acc_s = None
+        if mt5_mgr:
+            try:
+                acc_s = mt5_mgr.get_account_summary()
+            except Exception as e_acc:
+                print(f"Lỗi lấy account_summary: {e_acc}")
+
+        if acc_s:
+            pnl_float = acc_s.get('total_floating_pnl', 0.0)
+            pnl_f_sign = "+" if pnl_float >= 0 else ""
+            pnl_f_emoji = "🟢" if pnl_float >= 0 else "🔴"
+            msg += f"💼 <b>TÀI KHOẢN EXNESS MT5 ({acc_s['login']}@{acc_s['server']}):</b>\n"
+            msg += f"   • 💰 <b>Số dư (Balance):</b> <code>${acc_s['balance']:,.2f} {acc_s['currency']}</code>\n"
+            msg += f"   • 💎 <b>Tài sản thực (Equity):</b> <b>${acc_s['equity']:,.2f} {acc_s['currency']}</b>\n"
+            msg += f"   • {pnl_f_emoji} <b>Lãi/Lỗ thả nổi (Floating PnL):</b> <b>{pnl_f_sign}${pnl_float:,.2f}</b>\n"
+            msg += f"   • 🛡️ <b>Ký quỹ khả dụng (Free Margin):</b> <code>${acc_s['margin_free']:,.2f}</code> (Đòn bẩy: 1:{acc_s['leverage']})\n"
+            msg += f"   • 📊 <b>Vị thế đang mở trên sàn:</b> <b>{acc_s['positions_count']} lệnh</b> | Lệnh chờ Limit: <b>{acc_s['pending_count']} lệnh</b>\n"
+            if acc_s.get('positions'):
+                msg += "   • <b>Chi tiết vị thế sàn Exness:</b>\n"
+                for p in acc_s['positions']:
+                    p_pnl = p['profit']
+                    p_sgn = "+" if p_pnl >= 0 else ""
+                    msg += f"     - <b>{p['symbol']} {p['type']}</b> | Vol: <code>{p['volume']} lot</code> | Vào: <code>${p['open_price']:,.2f}</code> ➔ Hiện tại: <code>${p['current_price']:,.2f}</code> | Lãi/Lỗ: <b>{p_sgn}${p_pnl:,.2f}</b>\n"
+            msg += "\n"
+        else:
+            msg += f"💼 <b>TÀI KHOẢN:</b> Vốn danh định: <b>${CONFIG['ACCOUNT_BALANCE']:,.2f} USD</b> | Risk/Lệnh: <b>1% (${CONFIG['RISK_PER_TRADE_USD']:,.1f})</b>\n\n"
+
         msg += f"🥇 <b>Vàng (XAUUSD):</b> <code>${p_gold:,.2f}</code> | 👑 <b>BTC:</b> <code>${p_btc:,.1f}</code>\n\n"
 
         # -------------------------------------------------------------
@@ -1537,7 +1635,7 @@ def get_main_keyboard():
     btn_status = "🔴 TẮT BOT (Dừng Tự Động)" if is_active else "🟢 BẬT BOT (Chạy Tự Động)"
     return {
         "keyboard": [
-            [{"text": btn_status}, {"text": "🗑️ Xoá Sạch Lịch Sử & Lệnh"}],
+            [{"text": btn_status}, {"text": "💼 Trạng Thái Tài Khoản & Vốn"}],
             [{"text": "💵 Xem Giá Live (Vàng/BTC/ETH)"}, {"text": "📊 Tổng Kết Kèo TP/SL"}],
             [{"text": "🧙‍♀️ Swing H1 Ma Nữ (Senpai Thành)"}, {"text": "⚖️ Báo Cáo Đối Đầu 2 Bot"}],
             [{"text": "📐 Fibo Sóng Hồi (H1)"}, {"text": "🎯 Scalping Volume Profile M5"}],
@@ -1546,7 +1644,7 @@ def get_main_keyboard():
             [{"text": "💣 Săn Coin Rác (Vol > $100M)"}],
             [{"text": "📈 Tìm Coin TĂNG (LONG)"}, {"text": "📉 Tìm Coin GIẢM (SHORT)"}],
             [{"text": "🇻🇳 Đánh Giá Cổ Phiếu VN"}, {"text": "🔍 Kiểm Tra Lệnh & Báo Cáo Ngày"}],
-            [{"text": "🇺🇸 Phân Tích Tin Mỹ (View Dài Hạn)"}, {"text": "⚙️ Menu Hỗ Trợ"}]
+            [{"text": "🗑️ Xoá Sạch Lịch Sử & Lệnh"}, {"text": "⚙️ Menu Hỗ Trợ"}]
         ],
         "resize_keyboard": True,
         "is_persistent": True
@@ -4945,6 +5043,9 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                                 send_telegram("⚠️ <b>Cú pháp:</b> <code>/themlenh &lt;VANG|BTC&gt; &lt;BUY|SELL&gt; &lt;ENTRY&gt; &lt;SL&gt; &lt;TP1&gt; &lt;TP2&gt; [H1|M5]</code>\n<i>Ví dụ: /themlenh VANG SELL 3580 3586 3572.8 3565 H1</i>", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
                         except Exception as ex:
                             send_telegram(f"⚠️ Lỗi thêm lệnh: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+                    elif text in ["/taikhoan", "/account", "/balance", "/equity", "💼 Trạng Thái Tài Khoản & Vốn", "tai khoan", "tài khoản", "so du", "số dư"]:
+                        handle_account_status(chat_id=chat_id)
+
                     elif text in ["/tatbot", "/stop", "/pause", "🔴 TẮT BOT (Dừng Tự Động)", "tat bot", "tắt bot"]:
                         set_bot_active_status(False)
                         msg_off = """🛑 <b>[TRẠNG THÁI BOT: ĐÃ TẮT TỰ ĐỘNG QUÉT & ĐẶT LỆNH]</b>

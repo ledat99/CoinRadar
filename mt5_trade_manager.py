@@ -50,20 +50,66 @@ def ensure_mt5_connected():
     return True
 
 def get_account_summary():
-    """Lấy thông tin số dư tài khoản Exness."""
+    """Lấy thông tin số dư tài khoản Exness và trạng thái lệnh mở."""
     if not ensure_mt5_connected():
         return None
     acc = mt5.account_info()
     if not acc:
         return None
+    
+    # Lấy danh sách lệnh đang chạy trên MT5
+    positions = mt5.positions_get()
+    open_positions = []
+    total_floating_pnl = 0.0
+    if positions:
+        for p in positions:
+            p_type_str = "BUY (LONG)" if p.type == mt5.POSITION_TYPE_BUY else "SELL (SHORT)"
+            total_floating_pnl += p.profit
+            open_positions.append({
+                'ticket': p.ticket,
+                'symbol': p.symbol,
+                'type': p_type_str,
+                'volume': p.volume,
+                'open_price': p.price_open,
+                'current_price': p.price_current,
+                'sl': p.sl,
+                'tp': p.tp,
+                'profit': p.profit,
+                'comment': p.comment
+            })
+
+    # Lấy danh sách lệnh Limit chờ khớp
+    orders = mt5.orders_get()
+    pending_orders = []
+    if orders:
+        for o in orders:
+            o_type_str = "BUY LIMIT" if o.type == mt5.ORDER_TYPE_BUY_LIMIT else ("SELL LIMIT" if o.type == mt5.ORDER_TYPE_SELL_LIMIT else "PENDING")
+            pending_orders.append({
+                'ticket': o.ticket,
+                'symbol': o.symbol,
+                'type': o_type_str,
+                'volume': o.volume_current,
+                'price_open': o.price_open,
+                'sl': o.sl,
+                'tp': o.tp,
+                'comment': o.comment
+            })
+
     return {
         'login': acc.login,
         'server': acc.server,
         'balance': acc.balance,
         'equity': acc.equity,
+        'margin': acc.margin,
         'margin_free': acc.margin_free,
+        'margin_level': acc.margin_level,
         'leverage': acc.leverage,
-        'currency': acc.currency
+        'currency': acc.currency,
+        'total_floating_pnl': total_floating_pnl,
+        'positions_count': len(open_positions),
+        'positions': open_positions,
+        'pending_count': len(pending_orders),
+        'pending_orders': pending_orders
     }
 
 def calculate_lot_size(asset, entry_price, sl_price, risk_percent=RISK_PERCENT):
