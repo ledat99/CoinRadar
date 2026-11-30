@@ -373,6 +373,17 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
         sym_name = "Vàng (OANDA:XAUUSD MT5)" if is_gold else "Bitcoin (BTCUSDT)"
         unit = "Giá" if is_gold else "USDT"
         dec = 2 if is_gold else 1
+        
+        sys_code = t.get('system', 'M5_SCALP')
+        if sys_code == 'H1_MANU':
+            sys_name = "🔥 [MA NỮ ĐẢO NGƯỢC H1]"
+        elif sys_code == 'FIBO_WAVE':
+            sys_name = "📐 [FIBO SÓNG HỒI M30]"
+        elif sys_code == 'THUAN_TRAN_M30':
+            sys_name = "🥋 [THUẬN TRẦN ALA M30]"
+        else:
+            sys_name = "⚡ [SCALP M5 - VOLUME PROFILE]"
+            
         signal = t['signal']
         entry_p = t['entry_price']
         sl = t['sl']
@@ -392,8 +403,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg_fill = f"""🔔 <b>[VIP: ĐÃ KHỚP LỆNH SELL LIMIT]</b> 🔔
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
-👉 <b>Đã khớp tại Entry:</b> <code>${entry_p:,.{dec}f}</code> (Giá hiện tại: <code>${curr_p:,.{dec}f}</code>)
+👉 <b>Đã khớp tại Entry:</b> <code>${entry_p:,.{dec}f}</code>
+💵 <b>Giá thị trường hiện tại:</b> <code>${curr_p:,.{dec}f}</code>
 🛡️ <b>SL Gốc:</b> <code>${orig_sl:,.{dec}f}</code> | 🎯 <b>TP1:</b> <code>${tp1:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
 ⚡ <i>Hệ thống chính thức kích hoạt giám sát TP1 & dời SL về Hoà Vốn!</i>"""
                     send_telegram(msg_fill, reply_markup=get_main_keyboard())
@@ -410,7 +423,9 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg_cancel = f"""⏳ <b>[VIP: HUỶ LỆNH SELL LIMIT - HẾT HIỆU LỰC]</b> ⏳
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh chờ: <b>🔴 SHORT LIMIT</b> tại <code>${entry_p:,.{dec}f}</code>
+💵 <b>Giá thị trường hiện tại:</b> <code>${curr_p:,.{dec}f}</code>
 ⚠️ <b>Lý do:</b> Giá thị trường đã rơi thẳng về mốc TP1 (<code>${curr_p:,.{dec}f}</code>) mà không quay lại đón Entry.
 🛡️ <b>Hành động:</b> Tự động huỷ lệnh chờ để bảo toàn vốn, tuyệt đối không fomo đuổi giá!"""
                     send_telegram(msg_cancel, reply_markup=get_main_keyboard())
@@ -439,8 +454,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg_fill = f"""🔔 <b>[VIP: ĐÃ KHỚP LỆNH BUY LIMIT]</b> 🔔
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
-👉 <b>Đã khớp tại Entry:</b> <code>${entry_p:,.{dec}f}</code> (Giá hiện tại: <code>${curr_p:,.{dec}f}</code>)
+👉 <b>Đã khớp tại Entry:</b> <code>${entry_p:,.{dec}f}</code>
+💵 <b>Giá thị trường hiện tại:</b> <code>${curr_p:,.{dec}f}</code>
 🛡️ <b>SL Gốc:</b> <code>${orig_sl:,.{dec}f}</code> | 🎯 <b>TP1:</b> <code>${tp1:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
 ⚡ <i>Hệ thống chính thức kích hoạt giám sát TP1 & dời SL về Hoà Vốn!</i>"""
                     send_telegram(msg_fill, reply_markup=get_main_keyboard())
@@ -457,7 +474,9 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg_cancel = f"""⏳ <b>[VIP: HUỶ LỆNH BUY LIMIT - HẾT HIỆU LỰC]</b> ⏳
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh chờ: <b>🟢 BUY LIMIT</b> tại <code>${entry_p:,.{dec}f}</code>
+💵 <b>Giá thị trường hiện tại:</b> <code>${curr_p:,.{dec}f}</code>
 ⚠️ <b>Lý do:</b> Giá thị trường đã tăng thẳng lên mốc TP1 (<code>${curr_p:,.{dec}f}</code>) mà không quay lại đón Entry.
 🛡️ <b>Hành động:</b> Tự động huỷ lệnh chờ để bảo toàn vốn, tuyệt đối không fomo đuổi giá!"""
                     send_telegram(msg_cancel, reply_markup=get_main_keyboard())
@@ -487,11 +506,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 msg = f"""🎯 <b>[VIP CHỐT LỜI 1 (TP1) - ĐÃ ĐẠT R:R 1:1.2]</b> 🎯
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>SL Ban Đầu:</b> <code>${orig_sl:,.{dec}f}</code>
 🎯 <b>Mốc TP1:</b> <code>${tp1:,.{dec}f}</code> (✅ Đã Chạm) | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-💵 <b>Giá Chạm TP1:</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Chạm:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>LỢI NHUẬN TP1: +{abs(profit):,.{dec}f} {unit}!</b>
 ━━━━━━━━━━━━━━━━━━
 ✅ <b>HÀNH ĐỘNG KHUYẾN NGHỊ:</b>
@@ -514,8 +534,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg_lock = f"""🛡️ <b>[VIP: ĐÃ KHÓA LÃI BẬC THANG +0.8R!]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
-👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | <b>Giá Hiện Tại:</b> <code>${curr_p:,.{dec}f}</code> (Đạt +1.5R)
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
+💵 <b>Giá Hiện Tại Lúc Chạm:</b> <code>${curr_p:,.{dec}f}</code> (Đạt +1.5R)
 🔒 <b>SL Mới:</b> <code>${t['sl']:,.{dec}f}</code> (Bảo toàn chắc chắn <b>+0.8R</b>!)
 ⚡ <i>Không để lợi nhuận đảo chiều về 0. Lệnh tiếp tục gồng về TP2 (${tp2:,.{dec}f})!</i>"""
                     send_telegram(msg_lock, reply_markup=get_main_keyboard())
@@ -533,9 +555,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                         msg_runner = f"""🚀 <b>[VIP ĐÃ ĐẠT TP2 - BẬT CHẾ ĐỘ GỒNG RUNNER THEO CISD M15]</b> 🚀
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code> (✅ Đã Chạm)
-💵 <b>Giá Hiện Tại:</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Chạm:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>Lợi Nhuận Hiện Tại: +{abs(profit):,.{dec}f} {unit} (R:R > 1:2.5)!</b>
 ━━━━━━━━━━━━━━━━━━
 🧠 <b>CHIẾN THUẬT GỒNG SÓNG THÔNG MINH:</b>
@@ -558,9 +581,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""🏁 <b>[VIP CHỐT LỜI RUNNER ĐỈNH CAO - XUẤT HIỆN CISD M15]</b> 🏁
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🛡️ <b>SL Gốc:</b> <code>${orig_sl:,.{dec}f}</code>
-💵 <b>Giá Chốt Lời Runner:</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Đóng Runner:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>TỔNG LỢI NHUẬN TRỌN VẸN: +{abs(t['profit']):,.{dec}f} {unit}!</b>
 ━━━━━━━━━━━━━━━━━━
 ⚡ <b>LÝ DO ĐÓNG VỊ THẾ:</b>
@@ -585,10 +609,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""🛡️ <b>[VIP ĐÓNG LỆNH KHÓA LÃI +0.8R BẢO TOÀN THÀNH QUẢ]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🔒 <b>SL Khóa Lãi Đã Khớp:</b> <code>${sl:,.{dec}f}</code> (+0.8R)
 🎯 <b>TP1 Đã Ăn:</b> <code>${tp1:,.{dec}f}</code> (+1.2R)
+💵 <b>Giá Hiện Tại Lúc Khớp:</b> <b>${curr_p:,.{dec}f}</b>
 🎉 <b>KẾT QUẢ: BẢO TOÀN TRỌN VẸN LÃI DƯƠNG!</b>
 • 50% khối lượng chốt tại TP1 (+{abs(entry_p - tp1):,.{dec}f} {unit}).
 • 50% khối lượng chốt tại SL Khóa Lãi (+{abs(risk * 0.8):,.{dec}f} {unit}).
@@ -600,11 +626,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""🛡️ <b>[VIP ĐÓNG LỆNH HOÀ VỐN - BẢO TOÀN LÃI TP1]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>SL Ban Đầu:</b> <code>${orig_sl:,.{dec}f}</code> (Đã dời về Hoà Vốn: ${entry_p:,.{dec}f})
 🎯 <b>TP1:</b> <code>${tp1:,.{dec}f}</code> (Đã chốt 50%) | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-⚠️ <b>Giá Đóng (Đá SL Hoà Vốn):</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Đá SL Hoà Vốn:</b> <b>${curr_p:,.{dec}f}</b>
 ━━━━━━━━━━━━━━━━━━
 🎉 <b>KẾT QUẢ CUỐI CÙNG: VẪN CÓ LÃI!</b>
 • 50% khối lượng đã bỏ túi tại TP1 (+{abs(entry_p - tp1):,.{dec}f} {unit}).
@@ -617,11 +644,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""⚠️ <b>[VIP CHẠM CẮT LỖ (SL) - BẢO VỆ TÀI KHOẢN]</b> ⚠️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>Cắt Lỗ (SL Gốc):</b> <code>${orig_sl:,.{dec}f}</code>
 🎯 <b>TP1 Dự Kiến:</b> <code>${tp1:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-🛑 <b>Giá Đóng (Chạm SL):</b> <b>${curr_p:,.{dec}f}</b>
+🛑 <b>Giá Hiện Tại Lúc Chạm SL:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>KẾT QUẢ: -{abs(t['profit']):,.{dec}f} {unit}</b>
 ━━━━━━━━━━━━━━━━━━
 🛡️ Đúng kỷ luật theo tôn chỉ FX DREAM: Sai là cắt ngay tại chóp râu M5, không gồng lỗ!
@@ -645,11 +673,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 msg = f"""🎯 <b>[VIP CHỐT LỜI 1 (TP1) - ĐÃ ĐẠT R:R 1:1.2]</b> 🎯
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>SL Ban Đầu:</b> <code>${orig_sl:,.{dec}f}</code>
 🎯 <b>Mốc TP1:</b> <code>${tp1:,.{dec}f}</code> (✅ Đã Chạm) | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-💵 <b>Giá Chạm TP1:</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Chạm:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>LỢI NHUẬN TP1: +{abs(profit):,.{dec}f} {unit}!</b>
 ━━━━━━━━━━━━━━━━━━
 ✅ <b>HÀNH ĐỘNG KHUYẾN NGHỊ:</b>
@@ -672,8 +701,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg_lock = f"""🛡️ <b>[VIP: ĐÃ KHÓA LÃI BẬC THANG +0.8R!]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
-👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | <b>Giá Hiện Tại:</b> <code>${curr_p:,.{dec}f}</code> (Đạt +1.5R)
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
+💵 <b>Giá Hiện Tại Lúc Chạm:</b> <code>${curr_p:,.{dec}f}</code> (Đạt +1.5R)
 🔒 <b>SL Mới:</b> <code>${t['sl']:,.{dec}f}</code> (Bảo toàn chắc chắn <b>+0.8R</b>!)
 ⚡ <i>Không để lợi nhuận đảo chiều về 0. Lệnh tiếp tục gồng về TP2 (${tp2:,.{dec}f})!</i>"""
                     send_telegram(msg_lock, reply_markup=get_main_keyboard())
@@ -691,9 +722,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                         msg_runner = f"""🚀 <b>[VIP ĐÃ ĐẠT TP2 - BẬT CHẾ ĐỘ GỒNG RUNNER THEO CISD M15]</b> 🚀
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code> (✅ Đã Chạm)
-💵 <b>Giá Hiện Tại:</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Chạm:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>Lợi Nhuận Hiện Tại: +{abs(profit):,.{dec}f} {unit} (R:R > 1:2.5)!</b>
 ━━━━━━━━━━━━━━━━━━
 🧠 <b>CHIẾN THUẬT GỒNG SÓNG THÔNG MINH:</b>
@@ -716,9 +748,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""🏁 <b>[VIP CHỐT LỜI RUNNER ĐỈNH CAO - XUẤT HIỆN CISD M15]</b> 🏁
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🛡️ <b>SL Gốc:</b> <code>${orig_sl:,.{dec}f}</code>
-💵 <b>Giá Chốt Lời Runner:</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Đóng Runner:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>TỔNG LỢI NHUẬN TRỌN VẸN: +{abs(t['profit']):,.{dec}f} {unit}!</b>
 ━━━━━━━━━━━━━━━━━━
 ⚡ <b>LÝ DO ĐÓNG VỊ THẾ:</b>
@@ -742,10 +775,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""🛡️ <b>[VIP ĐÓNG LỆNH KHÓA LÃI +0.8R BẢO TOÀN THÀNH QUẢ]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🔒 <b>SL Khóa Lãi Đã Khớp:</b> <code>${sl:,.{dec}f}</code> (+0.8R)
 🎯 <b>TP1 Đã Ăn:</b> <code>${tp1:,.{dec}f}</code> (+1.2R)
+💵 <b>Giá Hiện Tại Lúc Khớp:</b> <b>${curr_p:,.{dec}f}</b>
 🎉 <b>KẾT QUẢ: BẢO TOÀN TRỌN VẸN LÃI DƯƠNG!</b>
 • 50% khối lượng chốt tại TP1 (+{abs(tp1 - entry_p):,.{dec}f} {unit}).
 • 50% khối lượng chốt tại SL Khóa Lãi (+{abs(risk * 0.8):,.{dec}f} {unit}).
@@ -757,11 +792,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""🛡️ <b>[VIP ĐÓNG LỆNH HOÀ VỐN - BẢO TOÀN LÃI TP1]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>SL Ban Đầu:</b> <code>${orig_sl:,.{dec}f}</code> (Đã dời về Hoà Vốn: ${entry_p:,.{dec}f})
 🎯 <b>TP1:</b> <code>${tp1:,.{dec}f}</code> (Đã chốt 50%) | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-⚠️ <b>Giá Đóng (Đá SL Hoà Vốn):</b> <b>${curr_p:,.{dec}f}</b>
+💵 <b>Giá Hiện Tại Lúc Đá SL Hoà Vốn:</b> <b>${curr_p:,.{dec}f}</b>
 ━━━━━━━━━━━━━━━━━━
 🎉 <b>KẾT QUẢ CUỐI CÙNG: VẪN CÓ LÃI!</b>
 • 50% khối lượng đã bỏ túi tại TP1 (+{abs(tp1 - entry_p):,.{dec}f} {unit}).
@@ -774,19 +810,16 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     msg = f"""⚠️ <b>[VIP CHẠM CẮT LỖ (SL) - BẢO VỆ TÀI KHOẢN]</b> ⚠️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code>
 🛡️ <b>Cắt Lỗ (SL Gốc):</b> <code>${orig_sl:,.{dec}f}</code>
 🎯 <b>TP1 Dự Kiến:</b> <code>${tp1:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code>
-🛑 <b>Giá Đóng (Chạm SL):</b> <b>${curr_p:,.{dec}f}</b>
+🛑 <b>Giá Hiện Tại Lúc Chạm SL:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>KẾT QUẢ: -{abs(t['profit']):,.{dec}f} {unit}</b>
 ━━━━━━━━━━━━━━━━━━
 🛡️ Đúng kỷ luật theo tôn chỉ FX DREAM: Sai là cắt ngay tại chóp râu M5, không gồng lỗ!
 🟢 Hệ thống sẵn sàng tìm kiếm điểm vào mới."""
-                history.append(t)
-                save_vip_history(history)
-                send_telegram(msg, reply_markup=get_main_keyboard())
-                continue
                 history.append(t)
                 save_vip_history(history)
                 send_telegram(msg, reply_markup=get_main_keyboard())
