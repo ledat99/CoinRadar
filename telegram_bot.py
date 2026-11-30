@@ -26,6 +26,29 @@ CONFIG = {
     'RISK_PER_TRADE': 1.0,
 }
 
+BOT_STATUS_FILE = os.path.join(os.path.dirname(__file__), 'bot_status.json')
+
+def get_bot_active_status():
+    r_val = redis_get_json('coinradar:bot_active_status', None)
+    if r_val is not None:
+        return bool(r_val)
+    if os.path.exists(BOT_STATUS_FILE):
+        try:
+            with open(BOT_STATUS_FILE, 'r', encoding='utf-8') as f:
+                d = json.load(f)
+                return d.get('active', True)
+        except Exception:
+            pass
+    return True
+
+def set_bot_active_status(active: bool):
+    redis_set_json('coinradar:bot_active_status', active)
+    try:
+        with open(BOT_STATUS_FILE, 'w', encoding='utf-8') as f:
+            json.dump({'active': active, 'updated_at': time.time()}, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
 TZ_VN = datetime.timezone(datetime.timedelta(hours=7))
 HEADERS = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
 
@@ -1510,8 +1533,11 @@ def send_telegram(text, reply_markup=None, target_chat_id=None):
             print(f"Lỗi broadcast tới {uid}: {e}")
 
 def get_main_keyboard():
+    is_active = get_bot_active_status()
+    btn_status = "🔴 TẮT BOT (Dừng Tự Động)" if is_active else "🟢 BẬT BOT (Chạy Tự Động)"
     return {
         "keyboard": [
+            [{"text": btn_status}, {"text": "🗑️ Xoá Sạch Lịch Sử & Lệnh"}],
             [{"text": "💵 Xem Giá Live (Vàng/BTC/ETH)"}, {"text": "📊 Tổng Kết Kèo TP/SL"}],
             [{"text": "🧙‍♀️ Swing H1 Ma Nữ (Senpai Thành)"}, {"text": "⚖️ Báo Cáo Đối Đầu 2 Bot"}],
             [{"text": "📐 Fibo Sóng Hồi (H1)"}, {"text": "🎯 Scalping Volume Profile M5"}],
@@ -4919,13 +4945,24 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                                 send_telegram("⚠️ <b>Cú pháp:</b> <code>/themlenh &lt;VANG|BTC&gt; &lt;BUY|SELL&gt; &lt;ENTRY&gt; &lt;SL&gt; &lt;TP1&gt; &lt;TP2&gt; [H1|M5]</code>\n<i>Ví dụ: /themlenh VANG SELL 3580 3586 3572.8 3565 H1</i>", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
                         except Exception as ex:
                             send_telegram(f"⚠️ Lỗi thêm lệnh: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
-                    elif text.startswith("/xoalenh"):
-                        try:
-                            save_vip_trades([])
-                            send_telegram("🗑️ <b>Đã làm sạch toàn bộ danh sách lệnh đang chạy!</b>", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
-                        except Exception as ex:
-                            send_telegram(f"⚠️ Lỗi: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
-                    elif text.startswith("/xoapnl") or text.startswith("/resetpnl") or text.startswith("/xoatatca"):
+                    elif text in ["/tatbot", "/stop", "/pause", "🔴 TẮT BOT (Dừng Tự Động)", "tat bot", "tắt bot"]:
+                        set_bot_active_status(False)
+                        msg_off = """🛑 <b>[TRẠNG THÁI BOT: ĐÃ TẮT TỰ ĐỘNG QUÉT & ĐẶT LỆNH]</b>
+━━━━━━━━━━━━━━━━━━
+🔒 Hệ thống đã <b>TẠM DỪNG</b> tính năng tự động quét tín hiệu và tự động vào lệnh MT5.
+🛡️ Vốn của bạn được giữ an toàn tuyệt đối.
+👉 Bấm nút <b>🟢 BẬT BOT (Chạy Tự Động)</b> hoặc gõ <code>/batbot</code> để kích hoạt lại bất kỳ lúc nào!"""
+                        send_telegram(msg_off, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+
+                    elif text in ["/batbot", "/startbot", "/resume", "🟢 BẬT BOT (Chạy Tự Động)", "bat bot", "bật bot"]:
+                        set_bot_active_status(True)
+                        msg_on = """🟢 <b>[TRẠNG THÁI BOT: ĐÃ BẬT HOẠT ĐỘNG TỰ ĐỘNG]</b>
+━━━━━━━━━━━━━━━━━━
+⚡ Hệ thống đã kích hoạt lại chế độ tự động quét tín hiệu (M5 Scalp, M30 Thuận Trần, M30 Fibo, H1 Ma Nữ) và tự động quản lý lệnh theo quy tắc 1% Risk trên Exness MT5!
+🚀 Chúc bạn giao dịch kỷ luật và gặt hái nhiều lợi nhuận!"""
+                        send_telegram(msg_on, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+
+                    elif text in ["/xoapnl", "/resetpnl", "/xoatatca", "🗑️ Xoá Sạch Lịch Sử & Lệnh", "xoa lich su", "xoalichsu", "xóa lịch sử"]:
                         try:
                             save_vip_trades([])
                             save_vip_history([])
@@ -4933,6 +4970,13 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                             send_telegram("🗑️ <b>ĐÃ XÓA SẠCH TOÀN BỘ PnL, LỊCH SỬ KÈO VÀ LỆNH ĐANG CHẠY!</b>\n<i>Hệ thống đã reset trắng về 0, sẵn sàng cho chu kỳ mới.</i>", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
                         except Exception as ex:
                             send_telegram(f"⚠️ Lỗi xóa PnL: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+
+                    elif text.startswith("/xoalenh"):
+                        try:
+                            save_vip_trades([])
+                            send_telegram("🗑️ <b>Đã làm sạch toàn bộ danh sách lệnh đang chạy!</b>", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+                        except Exception as ex:
+                            send_telegram(f"⚠️ Lỗi: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
                     elif len(text) == 3 and text.upper() in VN_WATCHLIST:
                         handle_vn_stock_detail(text.upper(), chat_id=chat_id)
             time.sleep(1)
@@ -4959,6 +5003,11 @@ def auto_diamond_alert_worker():
             # 1. Chờ đúng thời điểm nến M5 vừa đóng cửa (chu kỳ 5 phút các mốc chẵn)
             sleep_time = sleep_until_next_m5()
             time.sleep(sleep_time)
+
+            # KIỂM TRA TRẠNG THÁI BẬT/TẮT BOT
+            if not get_bot_active_status():
+                print("[BOT PAUSED] Trạng thái Bot đang TẮT. Bỏ qua quét tín hiệu tự động.")
+                continue
 
             now = time.time()
             # Xoá cache để luôn tính toán nến M5 mới nhất vừa đóng
