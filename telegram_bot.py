@@ -675,6 +675,40 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 ⚡ <i>Không để lợi nhuận đảo chiều về 0. Lệnh tiếp tục gồng về TP2 (${tp2:,.{dec}f})!</i>"""
                     send_telegram(msg_lock, reply_markup=get_main_keyboard())
 
+            # A3. Giám sát đảo chiều CISD M15 ngay sau TP1 (Chốt lời dương sớm, không để trôi về Hoà Vốn!)
+            if t.get('tp1_hit') and not t.get('tp2_hit'):
+                is_cisd_rev, cisd_reason = check_m15_cisd_reversal(t['asset'], 'SHORT')
+                if is_cisd_rev and profit > 0:
+                    t['close_price'] = curr_p
+                    t['close_time'] = time_str
+                    t['close_timestamp'] = time.time()
+                    t['profit'] = profit
+                    t['status'] = 'CLOSED_CISD_EARLY'
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('CLOSE_FULL', ticket=t['mt5_ticket'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.close_partial_or_full(t['mt5_ticket'])
+                            except Exception:
+                                pass
+                    history.append(t)
+                    save_vip_history(history)
+                    msg_cisd = f"""🏁 <b>[VIP CHỐT LỜI SỚM - XUẤT HIỆN CISD ĐẢO CHIỀU DÒNG TIỀN]</b> 🏁
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
+📈 Lệnh: <b>🔴 SHORT</b>
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP1:</b> <code>${tp1:,.{dec}f}</code> (Đã Ăn 50%)
+💵 <b>Giá Đóng Lệnh Lúc Này:</b> <b>${curr_p:,.{dec}f}</b>
+🎉 <b>LÃI DƯƠNG BẢO VỆ THÀNH CÔNG: +{abs(profit):,.{dec}f} {unit}!</b>
+━━━━━━━━━━━━━━━━━━
+⚡ <b>LÝ DO ĐÓNG VỊ THẾ BẢO VỆ VỐN:</b>
+• {cisd_reason}.
+• Dòng tiền M15 đã xác nhận đảo chiều, hệ thống chủ động chốt lời phần còn lại với mức LÃI DƯƠNG CAO, không để giá trôi tuột về mức Hoà Vốn!
+🟢 Đã giải phóng slot, sẵn sàng cho cơ hội tiếp theo!"""
+                    send_telegram(msg_cisd, reply_markup=get_main_keyboard())
+                    continue
+
             # B. Chạm TP2 hoặc Gồng Dài Runner theo CISD M15
             if t.get('tp1_hit') and curr_p <= tp2:
                 t['tp2_hit'] = True
@@ -874,6 +908,40 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 🔒 <b>SL Mới:</b> <code>${t['sl']:,.{dec}f}</code> (Bảo toàn chắc chắn <b>+0.8R</b>!)
 ⚡ <i>Không để lợi nhuận đảo chiều về 0. Lệnh tiếp tục gồng về TP2 (${tp2:,.{dec}f})!</i>"""
                     send_telegram(msg_lock, reply_markup=get_main_keyboard())
+
+            # A3. Giám sát đảo chiều CISD M15 ngay sau TP1 (Chốt lời dương sớm, không để trôi về Hoà Vốn!)
+            if t.get('tp1_hit') and not t.get('tp2_hit'):
+                is_cisd_rev, cisd_reason = check_m15_cisd_reversal(t['asset'], 'LONG')
+                if is_cisd_rev and profit > 0:
+                    t['close_price'] = curr_p
+                    t['close_time'] = time_str
+                    t['close_timestamp'] = time.time()
+                    t['profit'] = profit
+                    t['status'] = 'CLOSED_CISD_EARLY'
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('CLOSE_FULL', ticket=t['mt5_ticket'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.close_partial_or_full(t['mt5_ticket'])
+                            except Exception:
+                                pass
+                    history.append(t)
+                    save_vip_history(history)
+                    msg_cisd = f"""🏁 <b>[VIP CHỐT LỜI SỚM - XUẤT HIỆN CISD ĐẢO CHIỀU DÒNG TIỀN]</b> 🏁
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
+📈 Lệnh: <b>🟢 LONG</b>
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP1:</b> <code>${tp1:,.{dec}f}</code> (Đã Ăn 50%)
+💵 <b>Giá Đóng Lệnh Lúc Này:</b> <b>${curr_p:,.{dec}f}</b>
+🎉 <b>LÃI DƯƠNG BẢO VỆ THÀNH CÔNG: +{abs(profit):,.{dec}f} {unit}!</b>
+━━━━━━━━━━━━━━━━━━
+⚡ <b>LÝ DO ĐÓNG VỊ THẾ BẢO VỆ VỐN:</b>
+• {cisd_reason}.
+• Dòng tiền M15 đã xác nhận đảo chiều, hệ thống chủ động chốt lời phần còn lại với mức LÃI DƯƠNG CAO, không để giá trôi tuột về mức Hoà Vốn!
+🟢 Đã giải phóng slot, sẵn sàng cho cơ hội tiếp theo!"""
+                    send_telegram(msg_cisd, reply_markup=get_main_keyboard())
+                    continue
 
             # B. Chạm TP2 hoặc Gồng Dài Runner theo CISD M15
             if t.get('tp1_hit') and curr_p >= tp2:
