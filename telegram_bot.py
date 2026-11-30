@@ -1536,8 +1536,54 @@ def handle_trade_summary(chat_id=None):
         send_telegram(f"⚠️ Có lỗi khi tổng kết kèo: {e}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
 USERS_FILE = os.path.join(os.path.dirname(__file__), 'authorized_users.json')
+USER_ACTIVITY_LOG_FILE = os.path.join(os.path.dirname(__file__), 'user_activity_log.json')
 ADMIN_ID = str(CONFIG['TELEGRAM_CHAT_ID'])
-PUBLIC_MODE = True # Tự động cấp quyền Public cho tất cả mọi người (Có thể bật/tắt bằng lệnh /public on hoặc /public off)
+PUBLIC_MODE = False # CHẾ ĐỘ RIÊNG TƯ (PRIVATE): Người lạ bấm bot BẮT BUỘC phải chờ Admin phê duyệt mới được dùng!
+
+def log_user_activity(chat_id, user_name, action_text):
+    """Ghi vết lịch sử truy cập của người dùng để Admin kiểm soát."""
+    try:
+        now_dt = datetime.datetime.now(TZ_VN)
+        log_entry = {
+            'time': now_dt.strftime('%H:%M:%S %d/%m/%Y'),
+            'timestamp': time.time(),
+            'chat_id': str(chat_id),
+            'name': user_name,
+            'action': action_text
+        }
+        logs = redis_get_json('coinradar:user_activity_logs', None)
+        if logs is None or not isinstance(logs, list):
+            if os.path.exists(USER_ACTIVITY_LOG_FILE):
+                try:
+                    with open(USER_ACTIVITY_LOG_FILE, 'r', encoding='utf-8') as f:
+                        logs = json.load(f)
+                except Exception:
+                    logs = []
+            else:
+                logs = []
+        logs.append(log_entry)
+        if len(logs) > 200:
+            logs = logs[-200:]
+        redis_set_json('coinradar:user_activity_logs', logs)
+        
+        # Lưu file cục bộ
+        with open(USER_ACTIVITY_LOG_FILE, 'w', encoding='utf-8') as f:
+            json.dump(logs, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"Lỗi log_user_activity: {e}")
+
+def get_user_activity_logs(limit=20):
+    logs = redis_get_json('coinradar:user_activity_logs', None)
+    if logs is not None:
+        return logs[-limit:]
+    if os.path.exists(USER_ACTIVITY_LOG_FILE):
+        try:
+            with open(USER_ACTIVITY_LOG_FILE, 'r', encoding='utf-8') as f:
+                logs = json.load(f)
+                return logs[-limit:]
+        except Exception:
+            pass
+    return []
 
 def load_authorized_users():
     """Load danh sách người dùng được duyệt sử dụng bot"""
@@ -4877,6 +4923,10 @@ def run_bot():
                     if not chat_id or chat_id == "None":
                         continue
 
+                    # Ghi nhận lịch sử hoạt động để Admin giám sát
+                    if text:
+                        log_user_activity(chat_id, f"{first_name} ({user_tag})", text[:60])
+
                     # 1. Quản lý phê duyệt dành riêng cho ADMIN
                     if chat_id == ADMIN_ID:
                         if text.startswith("/approve"):
@@ -4902,25 +4952,38 @@ def run_bot():
                             else:
                                 send_telegram("⚠️ Cú pháp huỷ quyền: <code>/revoke &lt;ID_Telegram&gt;</code>", target_chat_id=ADMIN_ID)
                             continue
-                        elif text.split('@')[0].lower() in ["/users", "/members", "users", "danh sách thành viên"]:
+                        elif text.split('@')[0].lower() in ["/users", "/members", "users", "danh sách thành viên", "👥 quản lý thành viên"]:
                             import html
                             users = load_authorized_users()
-                            u_list = "👥 <b>DANH SÁCH THÀNH VIÊN ĐƯỢC DUYỆT:</b>\n━━━━━━━━━━━━━━━━━━\n"
+                            u_list = "👥 <b>DANH SÁCH THÀNH VIÊN ĐƯỢC DUYỆT TRUY CẬP:</b>\n━━━━━━━━━━━━━━━━━━\n"
                             for uid, info in users.items():
-                                u_role = "👑 ADMIN" if info.get('role') == 'admin' else "👤 Member"
+                                u_role = "👑 ADMIN" if info.get('role') == 'admin' else "👤 Thành viên"
                                 safe_name = html.escape(str(info.get('name', 'User')))
                                 u_list += f"• <b>{safe_name}</b> ({u_role})\n  ID: <code>{uid}</code> | Kích hoạt: {info.get('date', '')}\n"
-                            u_list += f"\n<i>👉 Để huỷ quyền, gõ: /revoke &lt;ID&gt;</i>\n<i>👉 Chế độ hiện tại: {'🌐 PUBLIC (Mở tự do)' if PUBLIC_MODE else '🔒 PRIVATE (Chỉ thành viên duyệt)'}</i>"
+                            u_list += f"\n<i>👉 Để huỷ quyền ai, gõ: /revoke &lt;ID&gt;</i>\n<i>👉 Chế độ hiện tại: {'🌐 PUBLIC (Mở tự do)' if PUBLIC_MODE else '🔒 PRIVATE (Bắt buộc Admin duyệt 100%)'}</i>\n<i>👉 Xem ai vừa bấm bot: /nhatky</i>"
                             send_telegram(u_list, target_chat_id=ADMIN_ID)
+                            continue
+                        elif text.split('@')[0].lower() in ["/nhatky", "/logs", "/audit", "nhật ký", "nhat ky"]:
+                            import html
+                            logs = get_user_activity_logs(limit=15)
+                            log_msg = "👁️ <b>NHẬT KÝ 15 HOẠT ĐỘNG GẦN NHẤT CỦA USER:</b>\n━━━━━━━━━━━━━━━━━━\n"
+                            if logs:
+                                for l in reversed(logs):
+                                    safe_u = html.escape(str(l.get('name', 'User')))
+                                    safe_act = html.escape(str(l.get('action', '')))
+                                    log_msg += f"• <code>{l.get('time', '')}</code> | <b>{safe_u}</b> (<code>{l.get('chat_id')}</code>)\n  ↳ Lệnh/Hành động: <i>{safe_act}</i>\n"
+                            else:
+                                log_msg += "<i>Chưa có nhật ký hoạt động nào được ghi nhận.</i>\n"
+                            send_telegram(log_msg, target_chat_id=ADMIN_ID)
                             continue
                         elif text.startswith("/public"):
                             parts = text.split()
                             if len(parts) >= 2 and parts[1].lower() in ['off', 'tat', 'close', 'private', '0']:
                                 PUBLIC_MODE = False
-                                send_telegram("🔒 <b>ĐÃ TẮT PUBLIC ➔ CHUYỂN SANG CHẾ ĐỘ RIÊNG TƯ (PRIVATE)!</b>\nTừ bây giờ, người lạ bấm bot sẽ phải chờ Admin duyệt bằng /approve mới được sử dụng.", target_chat_id=ADMIN_ID)
+                                send_telegram("🔒 <b>ĐÃ CHUYỂN SANG CHẾ ĐỘ RIÊNG TƯ (PRIVATE)!</b>\nTừ bây giờ, người lạ bấm bot BẮT BUỘC phải chờ Admin duyệt bằng /approve mới được sử dụng.", target_chat_id=ADMIN_ID)
                             else:
                                 PUBLIC_MODE = True
-                                send_telegram("🌐 <b>ĐÃ BẬT CHẾ ĐỘ CỘNG ĐỒNG (PUBLIC)!</b>\nBất kỳ ai mở bot cũng sẽ tự động được cấp quyền và sử dụng mọi tính năng 100%.", target_chat_id=ADMIN_ID)
+                                send_telegram("🌐 <b>ĐÃ BẬT CHẾ ĐỘ CỘNG ĐỒNG (PUBLIC)!</b>\nBất kỳ ai mở bot cũng sẽ tự động được cấp quyền.", target_chat_id=ADMIN_ID)
                             continue
 
                     # 2. Kiểm duyệt người dùng: Nếu chưa được duyệt
@@ -4937,22 +5000,23 @@ def run_bot():
                         else:
                             guest_msg = f"""👋 <b>Xin chào {first_name}!</b>
 ━━━━━━━━━━━━━━━━━━
-🔒 <b>HỆ THỐNG TRUY CẬP CÓ KIỂM SOÁT</b>
-Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng hệ thống tín hiệu và phân tích VIP.
+🔒 <b>HỆ THỐNG TRUY CẬP CÓ KIỂM SOÁT (PRIVATE MODE)</b>
+Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng hệ thống tín hiệu và bot phân tích.
 
 🆔 <b>Telegram ID của bạn:</b> <code>{chat_id}</code>
-⏱️ Yêu cầu của bạn đã được tự động gửi tới Admin phê duyệt.
+⏱️ Yêu cầu của bạn đã được chuyển tới Admin để phê duyệt.
 
 <i>👉 Vui lòng liên hệ Admin để được cấp quyền kích hoạt!</i>"""
                             send_telegram(guest_msg, target_chat_id=chat_id)
 
-                            admin_alert = f"""🔔 <b>[YÊU CẦU TRUY CẬP BOT MỚI]</b> 🔔
+                            admin_alert = f"""🔔 <b>[YÊU CẦU TRUY CẬP BOT MỚI - CHỜ DUYỆT]</b> 🔔
 ━━━━━━━━━━━━━━━━━━
 👤 <b>Người dùng:</b> {first_name} ({user_tag})
 🆔 <b>Telegram ID:</b> <code>{chat_id}</code>
 ⏱️ <b>Thời gian:</b> {datetime.datetime.now(TZ_VN).strftime('%H:%M:%S %d/%m/%Y')}
+📝 <b>Nội dung bấm vào:</b> <i>{text}</i>
 
-👉 <b>ĐỂ PHÊ DUYỆT NGAY, BẤM VÀO LỆNH SAU:</b>
+👉 <b>ĐỂ PHÊ DUYỆT CHO NGƯỜI NÀY, COPY LỆNH NÀY GỬI VÀO BOT:</b>
 <code>/approve {chat_id}</code>"""
                             send_telegram(admin_alert, target_chat_id=ADMIN_ID)
                             continue
