@@ -312,6 +312,22 @@ def run_bridge():
                         is_limit = item.get('is_limit', False)
                         comment = item.get('comment', 'CoinRadar')
 
+                        # Kiểm tra chống Hedging trực tiếp trên MT5 trước khi gửi lệnh
+                        live_pos = mt5.positions_get()
+                        has_opposite = False
+                        if live_pos:
+                            for lp in live_pos:
+                                is_same = ("XAU" in lp.symbol and asset == 'GOLD') or ("BTC" in lp.symbol and asset == 'BTC')
+                                if is_same:
+                                    lp_dir = 'LONG' if lp.type == mt5.POSITION_TYPE_BUY else 'SHORT'
+                                    if lp_dir != signal:
+                                        print(f"⛔ [Bridge Chống Hedging]: Bỏ qua lệnh {signal} {asset} vì đang có vị thế {lp_dir} (#{lp.ticket}) trên MT5!")
+                                        has_opposite = True
+                                        executed_order_ids.add(item_id)
+                                        break
+                        if has_opposite:
+                            continue
+
                         print(f"⚡ ĐANG ĐẶT LỆNH THẬT LÊN EXNESS: {asset} {signal} @ {entry_p} | SL: {sl_p} | TP: {tp_p}")
                         res = mgr.send_mt5_order(
                             asset=asset,

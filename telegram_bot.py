@@ -290,16 +290,38 @@ def push_mt5_action(action, **kwargs):
 
 def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1, tp2, sl_dist, is_limit=False, current_price=None, system='M5_SCALP'):
     trades = load_vip_trades()
-    # 1. Cơ chế chống xung đột: Không bao giờ mở lệnh ngược chiều (LONG vs SHORT) trên cùng 1 tài sản!
     opposite_signal = 'SHORT' if signal == 'LONG' else 'LONG'
-    for existing_t in list(trades):
-        if existing_t.get('symbol') == symbol and existing_t.get('signal') == opposite_signal:
-            # Nếu có lệnh ngược chiều cũ đang chạy, hệ thống sẽ tự động hủy / đóng lệnh cũ để tránh Hedging tự đá nhau
-            trades = [t for t in trades if t.get('id') != existing_t.get('id')]
-            print(f"⚠️ Triệt tiêu lệnh ngược chiều cũ: {existing_t.get('id')} ({opposite_signal}) vì có lệnh mới ({signal})")
-            
-    # 2. Mỗi symbol + system chỉ giữ tối đa 1 lệnh active
-    trades = [t for t in trades if not (t.get('symbol') == symbol and t.get('system', 'M5_SCALP') == system)]
+
+    # 1. NGUYÊN TẮC BẢO VỆ VỐN: TUYỆT ĐỐI CHỐNG HEDGING (ĐÁNH 2 ĐẦU CÙNG LÚC TRÊN CÙNG 1 TÀI SẢN)
+    # A. Kiểm tra danh sách lệnh Radar đang chạy
+    for existing_t in trades:
+        if existing_t.get('asset') == asset or existing_t.get('symbol') == symbol:
+            if existing_t.get('signal') == opposite_signal:
+                print(f"⛔ [CHỐNG HEDGING]: Bỏ qua tín hiệu {signal} {asset} vì đang có lệnh ngược chiều {opposite_signal} ({existing_t.get('id')}) đang chạy!")
+                return None
+            if existing_t.get('system') == system:
+                print(f"⛔ [TRÙNG LỆNH]: Bỏ qua vì đã có lệnh {system} {signal} đang chạy!")
+                return None
+
+    # B. Kiểm tra trực tiếp trên sàn Exness MT5 (live positions)
+    acc_s = None
+    if mt5_mgr:
+        try:
+            acc_s = mt5_mgr.get_account_summary()
+        except Exception:
+            pass
+    if not acc_s:
+        acc_s = redis_get_json('coinradar:mt5_live_account_summary', None)
+
+    if acc_s and acc_s.get('positions'):
+        for p in acc_s.get('positions', []):
+            sym = p.get('symbol', '')
+            is_same_asset = ("XAU" in sym and asset == 'GOLD') or ("BTC" in sym and asset == 'BTC')
+            if is_same_asset:
+                pos_dir = 'LONG' if 'BUY' in p.get('type', '') else 'SHORT'
+                if pos_dir == opposite_signal:
+                    print(f"⛔ [CHỐNG HEDGING MT5]: Bỏ qua tín hiệu {signal} {asset} vì sàn Exness đang có vị thế {pos_dir} (Ticket #{p.get('ticket')})!")
+                    return None
     now_dt = datetime.datetime.now(TZ_VN)
 
     # Xác định trạng thái lệnh: Đã khớp ngay (Market) hay đang chờ Limit/Stop
@@ -1147,8 +1169,38 @@ def handle_account_status(chat_id=None):
 🛡️ <b>Mức Quản Lý Vốn:</b> <b>1.0% Vốn (${CONFIG['RISK_PER_TRADE_USD']:.1f} USD / Lệnh)</b>
 ━━━━━━━━━━━━━━━━━━"""
 
-        # 1. CHI TIẾT CÁC LỆNH ĐANG CHẠY (ENTRY, SL, TP1, TP2, FLOATING PNL)
-        if running_trades:
+        # 1. CHI TIẾT CÁC LỆNH ĐANG CHẠY TRỰC TIẾP TRÊN SÀN EXNESS MT5
+        mt5_positions = acc_s.get('positions', []) if acc_s else []
+        if mt5_positions:
+            msg += f"\n🔥 <b>DANH SÁCH {len(mt5_positions)} VỊ THẾ ĐANG MỞ TRÊN EXNESS MT5:</b>\n"
+            for i, p in enumerate(mt5_positions, 1):
+                sym = p.get('symbol', 'XAUUSDm')
+                sym_name = "🥇 Vàng (XAUUSDm)" if "XAU" in sym else "👑 BTC (BTCUSDm)"
+                p_type = p.get('type', 'BUY')
+                sgn = "🔴 SELL (SHORT)" if "SELL" in p_type else "🟢 BUY (LONG)"
+                vol = p.get('volume', 0.01)
+                open_p = p.get('open_price', 0.0)
+                curr_p = p.get('current_price', 0.0)
+                sl_p = p.get('sl', 0.0)
+                tp_p = p.get('tp', 0.0)
+                profit_usd = p.get('profit', 0.0)
+                comment = p.get('comment', '')
+
+                pnl_sign = "+" if profit_usd >= 0 else ""
+                pnl_emoji = "🟢" if profit_usd >= 0 else "🔴"
+                diff_pts = (open_p - curr_p) if "SELL" in p_type else (curr_p - open_p)
+
+                matching_t = next((t for t in running_trades if t.get('mt5_ticket') == p.get('ticket')), None)
+                extra_tp = ""
+                if matching_t:
+                    extra_tp = f" | 🎯 TP1: <code>${matching_t.get('tp1', 0):,.2f}</code> | 🎯 TP2: <code>${matching_t.get('tp2', 0):,.2f}</code>"
+
+                msg += f"<b>{i}. {sym_name} - {sgn} ({vol} Lot)</b>\n"
+                msg += f"   • Ticket: <code>#{p.get('ticket')}</code> | Ghi chú: <i>{comment}</i>\n"
+                msg += f"   • 👉 <b>Entry:</b> <code>${open_p:,.2f}</code> ➔ Giá hiện tại: <b>${curr_p:,.2f}</b>\n"
+                msg += f"   • 🛡️ <b>SL:</b> <code>${sl_p:,.2f}</code> | 🎯 <b>TP:</b> <code>${tp_p:,.2f}</code>{extra_tp}\n"
+                msg += f"   • {pnl_emoji} <b>Lợi nhuận thả nổi:</b> <b>{pnl_sign}${profit_usd:,.2f} USD</b> ({pnl_sign}{diff_pts:,.2f} giá)\n\n"
+        elif running_trades:
             msg += f"\n🔥 <b>DANH SÁCH {len(running_trades)} LỆNH ĐANG CHẠY (FULL TP/SL):</b>\n"
             for i, t in enumerate(running_trades, 1):
                 is_gold = (t.get('asset') == 'GOLD')
@@ -1170,18 +1222,15 @@ def handle_account_status(chat_id=None):
                 sgn = "🔴 SHORT" if t.get('signal') == 'SHORT' else "🟢 LONG"
                 entry_p = t.get('entry_price', 0)
                 sl_p = t.get('sl', 0)
-                orig_sl = t.get('orig_sl', sl_p)
                 tp1_p = t.get('tp1', 0)
                 tp2_p = t.get('tp2', 0)
                 
-                # Tính chênh lệch giá & PnL
                 if t.get('signal') == 'SHORT':
                     diff_pts = entry_p - curr_p
                 else:
                     diff_pts = curr_p - entry_p
                 pts_sign = "+" if diff_pts >= 0 else ""
                 pts_emoji = "🟢" if diff_pts >= 0 else "🔴"
-                
                 usd_pnl = t.get('calc_floating_usd', 0.0)
                 usd_sign = "+" if usd_pnl >= 0 else ""
 
@@ -1193,10 +1242,16 @@ def handle_account_status(chat_id=None):
                 msg += f"   • {pts_emoji} <b>Lợi nhuận tạm tính:</b> <b>{pts_sign}{diff_pts:,.{dec}f} {unit}</b> (<b>{usd_sign}${usd_pnl:,.2f}</b>)\n"
                 msg += f"   • ⏱️ Khớp lúc: <code>{t.get('entry_time', '')}</code> | Trạng thái: <i>{status_txt}</i>\n\n"
         else:
-            msg += "\n🟢 <i>Hiện không có lệnh nào đang chạy. Vốn an toàn 100%!</i>\n"
+            msg += "\n🟢 <i>Hiện không có vị thế nào đang mở trên sàn. Vốn an toàn 100%!</i>\n"
 
         # 2. DANH SÁCH LỆNH CHỜ (PENDING LIMIT)
-        if pending_trades:
+        mt5_pending = acc_s.get('pending_orders', []) if acc_s else []
+        if mt5_pending:
+            msg += f"⏳ <b>LỆNH CHỜ LIMIT TRÊN EXNESS MT5 ({len(mt5_pending)} lệnh):</b>\n"
+            for i, o in enumerate(mt5_pending, 1):
+                msg += f"   • <b>{i}. #{o.get('ticket')} {o.get('symbol')} {o.get('type')}</b> tại <code>${o.get('price_open', 0):,.2f}</code> | SL: <code>${o.get('sl', 0):,.2f}</code> | TP: <code>${o.get('tp', 0):,.2f}</code>\n"
+            msg += "\n"
+        elif pending_trades:
             msg += f"⏳ <b>LỆNH CHỜ LIMIT TRÊN SÀN ({len(pending_trades)} lệnh):</b>\n"
             for i, t in enumerate(pending_trades, 1):
                 is_gold = (t.get('asset') == 'GOLD')
