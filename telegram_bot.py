@@ -275,6 +275,19 @@ def save_vip_history(history):
     except Exception as e:
         print(f"Lỗi save_vip_history: {e}")
 
+def push_mt5_action(action, **kwargs):
+    """Đẩy lệnh/thao tác sang cho MT5 Local Bridge xử lý trên máy Windows."""
+    try:
+        kwargs['id'] = kwargs.get('id', f"{action}_{int(time.time()*1000)}")
+        kwargs['action'] = action
+        kwargs['timestamp'] = time.time()
+        q = redis_get_json('coinradar:mt5_order_queue', []) or []
+        q.append(kwargs)
+        redis_set_json('coinradar:mt5_order_queue', q)
+        print(f"📡 Đã đẩy action MT5 vào Queue: {action}")
+    except Exception as e:
+        print(f"Lỗi đẩy queue MT5: {e}")
+
 def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1, tp2, sl_dist, is_limit=False, current_price=None, system='M5_SCALP'):
     trades = load_vip_trades()
     # 1. Cơ chế chống xung đột: Không bao giờ mở lệnh ngược chiều (LONG vs SHORT) trên cùng 1 tài sản!
@@ -499,11 +512,13 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     t['close_time'] = time_str
                     t['close_timestamp'] = time.time()
                     t['profit'] = 0.0
-                    if mt5_mgr and t.get('mt5_ticket'):
-                        try:
-                            mt5_mgr.cancel_pending_order(t['mt5_ticket'])
-                        except Exception:
-                            pass
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('CANCEL_ORDER', ticket=t['mt5_ticket'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.cancel_pending_order(t['mt5_ticket'])
+                            except Exception:
+                                pass
                     history.append(t)
                     save_vip_history(history)
                     msg_cancel = f"""⏳ <b>[VIP: HUỶ LỆNH SELL LIMIT - HẾT HIỆU LỰC]</b> ⏳
@@ -555,11 +570,13 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     t['close_time'] = time_str
                     t['close_timestamp'] = time.time()
                     t['profit'] = 0.0
-                    if mt5_mgr and t.get('mt5_ticket'):
-                        try:
-                            mt5_mgr.cancel_pending_order(t['mt5_ticket'])
-                        except Exception:
-                            pass
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('CANCEL_ORDER', ticket=t['mt5_ticket'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.cancel_pending_order(t['mt5_ticket'])
+                            except Exception:
+                                pass
                     history.append(t)
                     save_vip_history(history)
                     msg_cancel = f"""⏳ <b>[VIP: HUỶ LỆNH BUY LIMIT - HẾT HIỆU LỰC]</b> ⏳
@@ -596,13 +613,21 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 save_vip_trades(trades)
 
                 # MT5: Chốt 50% khối lượng và dời SL về Entry
-                if mt5_mgr and t.get('mt5_ticket'):
-                    try:
-                        half_vol = round(t.get('mt5_volume', 0.02) * 0.5, 2)
-                        mt5_mgr.close_partial_or_full(t['mt5_ticket'], volume=half_vol)
-                        mt5_mgr.modify_mt5_sl(t['mt5_ticket'], entry_p)
-                    except Exception as e_mt5:
-                        print(f"Lỗi update MT5 TP1: {e_mt5}")
+                if t.get('mt5_ticket'):
+                    half_vol = round(t.get('mt5_volume', 0.02) * 0.5, 2)
+                    if half_vol >= 0.01:
+                        push_mt5_action('CLOSE_PARTIAL', ticket=t['mt5_ticket'], volume=half_vol)
+                    spread_cushion = 0.3 if is_gold else 10.0
+                    be_sl = round(entry_p - spread_cushion, dec)
+                    t['sl'] = be_sl
+                    push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=be_sl)
+                    if mt5_mgr:
+                        try:
+                            if half_vol >= 0.01:
+                                mt5_mgr.close_partial_or_full(t['mt5_ticket'], volume=half_vol)
+                            mt5_mgr.modify_mt5_sl(t['mt5_ticket'], be_sl)
+                        except Exception as e_mt5:
+                            print(f"Lỗi update MT5 TP1: {e_mt5}")
 
                 msg = f"""🎯 <b>[VIP CHỐT LỜI 1 (TP1) - ĐÃ ĐẠT R:R 1:1.2]</b> 🎯
 ━━━━━━━━━━━━━━━━━━
@@ -632,11 +657,13 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     t['sl'] = round(entry_p - (risk * 0.8), dec)
                     t['status'] = 'LOCKED_PROFIT_0.8R'
                     save_vip_trades(trades)
-                    if mt5_mgr and t.get('mt5_ticket'):
-                        try:
-                            mt5_mgr.modify_mt5_sl(t['mt5_ticket'], t['sl'])
-                        except Exception:
-                            pass
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=t['sl'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.modify_mt5_sl(t['mt5_ticket'], t['sl'])
+                            except Exception:
+                                pass
                     msg_lock = f"""🛡️ <b>[VIP: ĐÃ KHÓA LÃI BẬC THANG +0.8R!]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
@@ -682,11 +709,13 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     t['close_timestamp'] = time.time()
                     t['profit'] = round(entry_p - curr_p, dec)
                     t['status'] = 'CLOSED_RUNNER'
-                    if mt5_mgr and t.get('mt5_ticket'):
-                        try:
-                            mt5_mgr.close_partial_or_full(t['mt5_ticket'])
-                        except Exception:
-                            pass
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('CLOSE_FULL', ticket=t['mt5_ticket'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.close_partial_or_full(t['mt5_ticket'])
+                            except Exception:
+                                pass
                     history.append(t)
                     save_vip_history(history)
                     msg = f"""🏁 <b>[VIP CHỐT LỜI RUNNER ĐỈNH CAO - XUẤT HIỆN CISD M15]</b> 🏁
@@ -784,13 +813,21 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 save_vip_trades(trades)
 
                 # MT5: Chốt 50% khối lượng và dời SL về Entry
-                if mt5_mgr and t.get('mt5_ticket'):
-                    try:
-                        half_vol = round(t.get('mt5_volume', 0.02) * 0.5, 2)
-                        mt5_mgr.close_partial_or_full(t['mt5_ticket'], volume=half_vol)
-                        mt5_mgr.modify_mt5_sl(t['mt5_ticket'], entry_p)
-                    except Exception as e_mt5:
-                        print(f"Lỗi update MT5 TP1: {e_mt5}")
+                if t.get('mt5_ticket'):
+                    half_vol = round(t.get('mt5_volume', 0.02) * 0.5, 2)
+                    if half_vol >= 0.01:
+                        push_mt5_action('CLOSE_PARTIAL', ticket=t['mt5_ticket'], volume=half_vol)
+                    spread_cushion = 0.3 if is_gold else 10.0
+                    be_sl = round(entry_p - spread_cushion, dec)
+                    t['sl'] = be_sl
+                    push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=be_sl)
+                    if mt5_mgr:
+                        try:
+                            if half_vol >= 0.01:
+                                mt5_mgr.close_partial_or_full(t['mt5_ticket'], volume=half_vol)
+                            mt5_mgr.modify_mt5_sl(t['mt5_ticket'], be_sl)
+                        except Exception as e_mt5:
+                            print(f"Lỗi update MT5 TP1: {e_mt5}")
 
                 msg = f"""🎯 <b>[VIP CHỐT LỜI 1 (TP1) - ĐÃ ĐẠT R:R 1:1.2]</b> 🎯
 ━━━━━━━━━━━━━━━━━━
@@ -820,11 +857,13 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     t['sl'] = round(entry_p + (risk * 0.8), dec)
                     t['status'] = 'LOCKED_PROFIT_0.8R'
                     save_vip_trades(trades)
-                    if mt5_mgr and t.get('mt5_ticket'):
-                        try:
-                            mt5_mgr.modify_mt5_sl(t['mt5_ticket'], t['sl'])
-                        except Exception:
-                            pass
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=t['sl'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.modify_mt5_sl(t['mt5_ticket'], t['sl'])
+                            except Exception:
+                                pass
                     msg_lock = f"""🛡️ <b>[VIP: ĐÃ KHÓA LÃI BẬC THANG +0.8R!]</b> 🛡️
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
@@ -870,11 +909,13 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     t['close_timestamp'] = time.time()
                     t['profit'] = round(curr_p - entry_p, dec)
                     t['status'] = 'CLOSED_RUNNER'
-                    if mt5_mgr and t.get('mt5_ticket'):
-                        try:
-                            mt5_mgr.close_partial_or_full(t['mt5_ticket'])
-                        except Exception:
-                            pass
+                    if t.get('mt5_ticket'):
+                        push_mt5_action('CLOSE_FULL', ticket=t['mt5_ticket'])
+                        if mt5_mgr:
+                            try:
+                                mt5_mgr.close_partial_or_full(t['mt5_ticket'])
+                            except Exception:
+                                pass
                     history.append(t)
                     save_vip_history(history)
                     msg = f"""🏁 <b>[VIP CHỐT LỜI RUNNER ĐỈNH CAO - XUẤT HIỆN CISD M15]</b> 🏁

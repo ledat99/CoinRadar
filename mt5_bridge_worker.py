@@ -101,14 +101,21 @@ def sync_closed_mt5_trades():
                 is_tp1_hit = (curr_price >= tp1) if signal == 'LONG' else (curr_price <= tp1)
                 if is_tp1_hit:
                     t['tp1_hit'] = True
-                    t['sl'] = entry_p
+                    # 1. Chốt 50% khối lượng nếu volume > 0.01 Lot
                     half_vol = round(p.volume / 2.0, 2)
-                    if half_vol >= 0.01:
-                        print(f"🎯 [TP1 Hit] Ticket {ticket}: Chốt 50% ({half_vol} Lot), dời SL về {entry_p}")
+                    if half_vol >= 0.01 and p.volume > 0.01:
+                        print(f"🎯 [TP1 Hit] Ticket {ticket}: Chốt 50% ({half_vol} Lot)")
                         mgr.close_partial_or_full(ticket, volume=half_vol)
-                        mgr.modify_mt5_sl(ticket, new_sl=entry_p)
 
-                        msg_tp1 = f"""🎯 <b>[VIP CHẠM TP1 TRÊN EXNESS MT5 - ĐÃ BẢO TOÀN LÃI]</b> 🎯
+                    # 2. Dời SL về Hoà Vốn (có đệm Spread +0.3 giá cho BUY, -0.3 giá cho SELL để không bao giờ bị âm phí)
+                    is_gold = "XAU" in str(t.get('symbol', ''))
+                    spread_cushion = 0.3 if is_gold else 10.0
+                    be_sl = round(entry_p + spread_cushion, 2) if signal == 'LONG' else round(entry_p - spread_cushion, 2)
+                    print(f"🛡️ [Dời SL Hoà Vốn MT5] Ticket {ticket} -> SL mới: {be_sl}")
+                    mgr.modify_mt5_sl(ticket, new_sl=be_sl)
+                    t['sl'] = be_sl
+
+                    msg_tp1 = f"""🎯 <b>[VIP CHẠM TP1 TRÊN EXNESS MT5 - ĐÃ BẢO TOÀN LÃI]</b> 🎯
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
 🎯 Phương pháp: <b>{sys_name}</b>
@@ -117,10 +124,10 @@ def sync_closed_mt5_trades():
 💵 <b>Giá Hiện Tại:</b> <b>${curr_price:,.2f}</b>
 ━━━━━━━━━━━━━━━━━━
 ✅ <b>ĐÃ THỰC HIỆN TRÊN EXNESS MT5:</b>
-1. Đã chốt 50% khối lượng (<code>{half_vol} Lot</code>) bỏ túi lợi nhuận!
-2. Đã dời SL về Hoà Vốn (<code>${entry_p:,.2f}</code>) - RỦI RO = 0!
-🚀 Tiếp tục gồng 50% còn lại về TP2: <code>${tp2:,.2f}</code>!"""
-                        send_telegram(msg_tp1)
+1. Đã bảo toàn lợi nhuận TP1!
+2. Đã dời SL về Hoà Vốn Dương (<code>${be_sl:,.2f}</code>) - RỦI RO = 0!
+🚀 Tiếp tục gồng phần còn lại về TP2: <code>${tp2:,.2f}</code>!"""
+                    send_telegram(msg_tp1)
 
             still_active.append(t)
             continue
@@ -152,8 +159,37 @@ def sync_closed_mt5_trades():
         sym_name = "Vàng (XAUUSDm)" if "XAU" in str(t.get('symbol', '')) else "Bitcoin (BTCUSDm)"
         sys_name = t.get('system', '')
 
+        # Tính tổng lợi nhuận của toàn bộ vị thế (bao gồm cả các deal chốt 50% TP1 trước đó)
+        total_pos_profit = round(sum(d.profit for d in deals), 2)
+        had_tp1 = t.get('tp1_hit', False) or any(d.entry == mt5.DEAL_ENTRY_OUT and d.profit > 0 for d in deals[:-1])
+
         # Xác định trạng thái đóng lệnh
-        if '[sl' in deal_comment.lower() or actual_profit_usd < 0:
+        if had_tp1:
+            status = 'CLOSED_BREAKEVEN'
+            t['status'] = status
+            t['close_price'] = actual_close_p
+            t['profit_usd'] = total_pos_profit
+            t['close_time'] = close_time_str
+            t['profit'] = round(abs(actual_close_p - entry_p), 2)
+            t['close_comment'] = deal_comment
+
+            msg = f"""🛡️ <b>[VIP ĐÓNG LỆNH HOÀ VỐN - BẢO TOÀN LÃI TP1 TRÊN MT5]</b> 🛡️
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
+📈 Lệnh: <b>{'🟢 LONG' if signal == 'LONG' else '🔴 SHORT'}</b>
+👉 <b>Entry:</b> <code>${entry_p:,.2f}</code> | <b>Vol Ban Đầu:</b> <code>{vol} Lot</code>
+🛡️ <b>SL Gốc:</b> <code>${orig_sl:,.2f}</code> (Đã dời về Hoà Vốn: <code>${t.get('sl', entry_p):,.2f}</code>)
+🛑 <b>Giá Khớp Hoà Vốn (MT5):</b> <b>${actual_close_p:,.2f}</b>
+━━━━━━━━━━━━━━━━━━
+🎉 <b>KẾT QUẢ KÈO NÀY: VẪN CÓ LÃI DƯƠNG!</b>
+• Khối lượng đầu đã chốt lời đút túi tại TP1.
+• Khối lượng còn lại chạm mốc Hoà Vốn thoát an toàn (đã tính chênh lệch spread sàn: {actual_profit_usd:+,.2f} USD).
+🔥 <b>TỔNG LỢI NHUẬN THỰC TẾ (EXNESS): {total_pos_profit:+,.2f} USD</b>!
+📝 <i>Ticket MT5: #{ticket} | Khớp deal: {deal_comment}</i>
+━━━━━━━━━━━━━━━━━━
+🛡️ Kỷ luật tuyệt đối: Không để một lệnh đã chạm TP1 bị biến thành lệnh lỗ!"""
+        elif '[sl' in deal_comment.lower() or actual_profit_usd < 0:
             status = 'CLOSED_SL'
             t['status'] = status
             t['close_price'] = actual_close_p
@@ -304,6 +340,33 @@ def run_bridge():
                         else:
                             print(f"❌ Đặt lệnh thất bại: {res}")
                             remaining_queue.append(item)
+
+                    elif action == 'MODIFY_SL':
+                        ticket = item.get('ticket')
+                        new_sl = item.get('new_sl')
+                        print(f"🔄 ĐANG DỜI SL TRÊN MT5: Ticket #{ticket} -> {new_sl}")
+                        res = mgr.modify_mt5_sl(ticket, new_sl)
+                        executed_order_ids.add(item_id)
+
+                    elif action == 'CLOSE_PARTIAL':
+                        ticket = item.get('ticket')
+                        vol = item.get('volume')
+                        print(f"✂️ ĐANG CHỐT BỚT {vol} Lot TRÊN MT5: Ticket #{ticket}")
+                        res = mgr.close_partial_or_full(ticket, volume=vol)
+                        executed_order_ids.add(item_id)
+
+                    elif action == 'CLOSE_FULL':
+                        ticket = item.get('ticket')
+                        print(f"🚪 ĐANG ĐÓNG VỊ THẾ TRÊN MT5: Ticket #{ticket}")
+                        res = mgr.close_partial_or_full(ticket)
+                        executed_order_ids.add(item_id)
+
+                    elif action == 'CANCEL_ORDER':
+                        ticket = item.get('ticket')
+                        print(f"❌ ĐANG HỦY LỆNH TRÊN MT5: Ticket #{ticket}")
+                        res = mgr.cancel_pending_order(ticket)
+                        executed_order_ids.add(item_id)
+
                     else:
                         remaining_queue.append(item)
 
