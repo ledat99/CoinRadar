@@ -385,6 +385,20 @@ def run_bridge():
                         res = mgr.close_partial_or_full(ticket)
                         executed_order_ids.add(item_id)
 
+                    elif action == 'CLOSE_ALL':
+                        print("🚨 [Bridge] NHẬN LỆNH KHẨN CẤP: ĐÓNG TOÀN BỘ VỊ THẾ TRÊN EXNESS MT5!")
+                        live_pos = mt5.positions_get()
+                        if live_pos:
+                            for lp in live_pos:
+                                mgr.close_partial_or_full(lp.ticket)
+                                print(f"   • Đã đóng Ticket #{lp.ticket} ({lp.symbol} {lp.volume} Lot)")
+                        live_ord = mt5.orders_get()
+                        if live_ord:
+                            for lo in live_ord:
+                                mgr.cancel_pending_order(lo.ticket)
+                                print(f"   • Đã hủy lệnh chờ Ticket #{lo.ticket}")
+                        executed_order_ids.add(item_id)
+
                     elif action == 'CANCEL_ORDER':
                         ticket = item.get('ticket')
                         print(f"❌ ĐANG HỦY LỆNH TRÊN MT5: Ticket #{ticket}")

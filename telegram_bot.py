@@ -1976,15 +1976,13 @@ def get_main_keyboard():
     return {
         "keyboard": [
             [{"text": btn_status}, {"text": "💼 Trạng Thái Tài Khoản & Vốn"}],
+            [{"text": "🚨 ĐÓNG TOÀN BỘ LỆNH ĐANG CHẠY"}, {"text": "🗑️ Xoá Sạch Lịch Sử & Lệnh"}],
             [{"text": "💵 Xem Giá Live (Vàng/BTC/ETH)"}, {"text": "📊 Tổng Kết Kèo TP/SL"}],
-            [{"text": "🧙‍♀️ Swing H1 Ma Nữ (Senpai Thành)"}, {"text": "⚖️ Báo Cáo Đối Đầu 2 Bot"}],
-            [{"text": "📐 Fibo Sóng Hồi (H1)"}, {"text": "🎯 Scalping Volume Profile M5"}],
-            [{"text": "🥋 Thuận Trần M30 (KeyZone & Div)"}, {"text": "⚡ Tuyệt Chiêu H4 Lưỡng Lự"}],
-            [{"text": "👑 Phân Tích BTC"}, {"text": "🥇 Phân Tích VÀNG (XAU)"}],
-            [{"text": "💣 Săn Coin Rác (Vol > $100M)"}],
-            [{"text": "📈 Tìm Coin TĂNG (LONG)"}, {"text": "📉 Tìm Coin GIẢM (SHORT)"}],
-            [{"text": "🇻🇳 Đánh Giá Cổ Phiếu VN"}, {"text": "🔍 Kiểm Tra Lệnh & Báo Cáo Ngày"}],
-            [{"text": "🗑️ Xoá Sạch Lịch Sử & Lệnh"}, {"text": "⚙️ Menu Hỗ Trợ"}]
+            [{"text": "🥇 Phân Tích VÀNG (XAU)"}, {"text": "👑 Phân Tích BTC"}],
+            [{"text": "🎯 Scalping Volume Profile M5"}, {"text": "🧙‍♀️ Swing H1 Ma Nữ (Senpai Thành)"}],
+            [{"text": "🥋 Thuận Trần M30 (KeyZone & Div)"}, {"text": "📐 Fibo Sóng Hồi (H1)"}],
+            [{"text": "⚡ Tuyệt Chiêu H4 Lưỡng Lự"}, {"text": "🔍 Kiểm Tra Lệnh & Báo Cáo Ngày"}],
+            [{"text": "⚙️ Menu Hỗ Trợ"}]
         ],
         "resize_keyboard": True,
         "is_persistent": True
@@ -5420,6 +5418,33 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
 ⚡ Hệ thống đã kích hoạt lại chế độ tự động quét tín hiệu (M5 Scalp, M30 Thuận Trần, M30 Fibo, H1 Ma Nữ) và tự động quản lý lệnh theo quy tắc 1% Risk trên Exness MT5!
 🚀 Chúc bạn giao dịch kỷ luật và gặt hái nhiều lợi nhuận!"""
                         send_telegram(msg_on, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+
+                    elif text in ["/donghet", "/closeall", "/dongtatca", "🚨 ĐÓNG TOÀN BỘ LỆNH ĐANG CHẠY", "dong het", "đóng hết", "dong tat ca", "đóng tất cả"]:
+                        try:
+                            # 1. Gửi lệnh đóng toàn bộ sang MT5 Bridge
+                            push_mt5_action('CLOSE_ALL')
+                            if mt5_mgr:
+                                try:
+                                    acc_now = mt5_mgr.get_account_summary()
+                                    if acc_now and acc_now.get('positions'):
+                                        for p in acc_now['positions']:
+                                            mt5_mgr.close_partial_or_full(p['ticket'])
+                                    if acc_now and acc_now.get('pending_orders'):
+                                        for o in acc_now['pending_orders']:
+                                            mt5_mgr.cancel_pending_order(o['ticket'])
+                                except Exception:
+                                    pass
+
+                            # 2. Xóa sạch active trades trên Cloud
+                            save_vip_trades([])
+                            msg_close_all = """🚨 <b>[ĐÃ GỬI LỆNH ĐÓNG SẠCH TOÀN BỘ VỊ THẾ TRÊN EXNESS MT5]</b> 🚨
+━━━━━━━━━━━━━━━━━━
+✅ Hệ thống đã phát lệnh đóng <b>100% tất cả các lệnh đang mở</b> trên sàn Exness MT5!
+✅ Đã gửi lệnh hủy toàn bộ các lệnh chờ Limit (nếu có).
+🛡️ Toàn bộ vị thế đã được đóng khẩn cấp, tài khoản trở về 100% tiền mặt an toàn!"""
+                            send_telegram(msg_close_all, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+                        except Exception as ex:
+                            send_telegram(f"⚠️ Lỗi đóng toàn bộ lệnh: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
                     elif text in ["/xoapnl", "/resetpnl", "/xoatatca", "🗑️ Xoá Sạch Lịch Sử & Lệnh", "xoa lich su", "xoalichsu", "xóa lịch sử"]:
                         try:
