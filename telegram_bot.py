@@ -464,6 +464,14 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
         tp1 = t['tp1']
         tp2 = t['tp2']
 
+        # Nếu lệnh đang được sàn Exness MT5 quản lý trực tiếp (có mt5_ticket):
+        # Mọi thao tác cắt lỗ (SL), chốt lời (TP) và tính tiền PnL USD thực tế
+        # sẽ được đồng bộ 100% từ deal khớp lệnh của sàn qua mt5_bridge_worker.
+        # Bot Cloud không tự ý can thiệp đóng lệnh bằng giá quét ước lượng.
+        if t.get('mt5_ticket'):
+            remaining.append(t)
+            continue
+
         # 0. KIỂM TRA LỆNH CHỜ (PENDING LIMIT) ĐÃ KHỚP HAY CHƯA
         if not t.get('is_filled', True):
             if signal == 'SHORT':

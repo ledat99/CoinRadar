@@ -1,20 +1,29 @@
 """
 EXNESS MT5 LOCAL BRIDGE WORKER
 Chạy trên máy tính Windows (nơi cài MetaTrader 5).
-Worker này liên tục lắng nghe hàng đợi lệnh từ Cloud (Render Upstash Redis),
-khi có tín hiệu mới sẽ ngay lập tức gửi lệnh thật lên sàn Exness MT5!
-Đồng thời đồng bộ trạng thái tài khoản (Balance, Equity, Positions) lên Cloud.
+Worker này liên tục:
+1. Lắng nghe hàng đợi lệnh từ Cloud (Render Upstash Redis) để đặt lệnh thật lên Exness MT5.
+2. Đồng bộ thông tin tài khoản MT5 (Balance, Equity, Positions) lên Cloud mỗi 3 giây.
+3. Giám sát các lệnh đang chạy trên MT5:
+   - Khi chạm TP1: Tự động chốt 50% khối lượng và dời SL về Hoà Vốn trên sàn MT5.
+   - Khi chạm SL hoặc TP hoàn tất trên MT5: Lấy CHÍNH XÁC giá khớp thực tế (deal.price)
+     và số tiền lãi/lỗ thực tế (deal.profit USD) từ Exness Deal History, ghi nhận lịch sử và báo về Telegram!
 """
 
 import os
 import time
 import json
+import datetime
 import requests
 import MetaTrader5 as mt5
 import mt5_trade_manager as mgr
 
 UPSTASH_URL = os.environ.get('UPSTASH_REDIS_REST_URL', 'https://sure-fox-217928.upstash.io')
 UPSTASH_TOKEN = os.environ.get('UPSTASH_REDIS_REST_TOKEN', 'gQAAAAAAA1NIAAIgcDE3MTFiMWZhNDBlNTM0NThjOTYwNTk0YzRmZmYzNjYyNA')
+
+TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '9051874352:AAFrnfJ8Mm0QF4wBlz8V3vYjYiqz5_sIVF8')
+TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '6022180065')
+TZ_VN = datetime.timezone(datetime.timedelta(hours=7))
 
 def redis_cmd(command_list):
     try:
@@ -39,6 +48,181 @@ def redis_get_json(key, default=None):
 def redis_set_json(key, data):
     return redis_cmd(["SET", key, json.dumps(data, ensure_ascii=False)])
 
+def send_telegram(text):
+    """Gửi thông báo Telegram cho Admin và danh sách người dùng được duyệt."""
+    try:
+        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        users = redis_get_json('coinradar:authorized_users', [6022180065]) or [6022180065]
+        target_ids = set(users + [int(TELEGRAM_CHAT_ID)])
+        for uid in target_ids:
+            try:
+                payload = {"chat_id": uid, "text": text, "parse_mode": "HTML"}
+                requests.post(url, json=payload, timeout=5)
+            except Exception:
+                pass
+    except Exception as e:
+        print(f"[Telegram Send Error]: {e}")
+
+def sync_closed_mt5_trades():
+    """
+    Giám sát các lệnh đang chạy có mt5_ticket.
+    Nếu lệnh đã đóng trên MT5 (chạm SL hoặc TP), lấy CHÍNH XÁC giá khớp thực tế (deal.price)
+    và số tiền lãi/lỗ (deal.profit USD) từ Exness Deal History để báo cáo và lưu lịch sử.
+    """
+    active_trades = redis_get_json('coinradar:vip_active_trades', []) or []
+    if not active_trades:
+        return
+
+    still_active = []
+    closed_any = False
+    history = redis_get_json('coinradar:vip_trade_history', []) or []
+
+    for t in active_trades:
+        ticket = t.get('mt5_ticket')
+        if not ticket:
+            still_active.append(t)
+            continue
+
+        # Kiểm tra xem position còn mở trên MT5 không
+        pos = mt5.positions_get(ticket=ticket)
+        if pos and len(pos) > 0:
+            # Lệnh vẫn đang mở -> Kiểm tra dời SL và chốt 50% khi chạm TP1
+            p = pos[0]
+            entry_p = t.get('entry_price', p.price_open)
+            tp1 = t.get('tp1', 0.0)
+            tp2 = t.get('tp2', 0.0)
+            signal = t.get('signal', 'LONG')
+            curr_price = p.price_current
+            sym_name = "Vàng (XAUUSDm)" if "XAU" in str(t.get('symbol', '')) else "Bitcoin (BTCUSDm)"
+            sys_name = t.get('system', '')
+
+            # Kiểm tra TP1
+            if not t.get('tp1_hit') and tp1 > 0:
+                is_tp1_hit = (curr_price >= tp1) if signal == 'LONG' else (curr_price <= tp1)
+                if is_tp1_hit:
+                    t['tp1_hit'] = True
+                    t['sl'] = entry_p
+                    half_vol = round(p.volume / 2.0, 2)
+                    if half_vol >= 0.01:
+                        print(f"🎯 [TP1 Hit] Ticket {ticket}: Chốt 50% ({half_vol} Lot), dời SL về {entry_p}")
+                        mgr.close_partial_or_full(ticket, volume=half_vol)
+                        mgr.modify_mt5_sl(ticket, new_sl=entry_p)
+
+                        msg_tp1 = f"""🎯 <b>[VIP CHẠM TP1 TRÊN EXNESS MT5 - ĐÃ BẢO TOÀN LÃI]</b> 🎯
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
+📈 Lệnh: <b>{'🟢 LONG' if signal == 'LONG' else '🔴 SHORT'}</b>
+👉 <b>Entry:</b> <code>${entry_p:,.2f}</code> | 🎯 <b>TP1:</b> <code>${tp1:,.2f}</code>
+💵 <b>Giá Hiện Tại:</b> <b>${curr_price:,.2f}</b>
+━━━━━━━━━━━━━━━━━━
+✅ <b>ĐÃ THỰC HIỆN TRÊN EXNESS MT5:</b>
+1. Đã chốt 50% khối lượng (<code>{half_vol} Lot</code>) bỏ túi lợi nhuận!
+2. Đã dời SL về Hoà Vốn (<code>${entry_p:,.2f}</code>) - RỦI RO = 0!
+🚀 Tiếp tục gồng 50% còn lại về TP2: <code>${tp2:,.2f}</code>!"""
+                        send_telegram(msg_tp1)
+
+            still_active.append(t)
+            continue
+
+        # Position đã đóng trên MT5!
+        deals = mt5.history_deals_get(position=ticket)
+        if not deals:
+            # Có thể lệnh limit bị hủy hoặc chưa có deal
+            still_active.append(t)
+            continue
+
+        exit_deals = [d for d in deals if d.entry == mt5.DEAL_ENTRY_OUT or d.entry == 1]
+        if not exit_deals:
+            still_active.append(t)
+            continue
+
+        exit_deal = exit_deals[-1]
+        actual_close_p = exit_deal.price
+        actual_profit_usd = exit_deal.profit
+        deal_comment = exit_deal.comment or ""
+        close_time_str = datetime.datetime.fromtimestamp(exit_deal.time, TZ_VN).strftime('%H:%M %d/%m')
+
+        entry_p = t.get('entry_price', 0.0)
+        orig_sl = t.get('orig_sl', t.get('sl', 0.0))
+        tp1 = t.get('tp1', 0.0)
+        tp2 = t.get('tp2', 0.0)
+        vol = t.get('mt5_volume', exit_deal.volume)
+        signal = t.get('signal', 'LONG')
+        sym_name = "Vàng (XAUUSDm)" if "XAU" in str(t.get('symbol', '')) else "Bitcoin (BTCUSDm)"
+        sys_name = t.get('system', '')
+
+        # Xác định trạng thái đóng lệnh
+        if '[sl' in deal_comment.lower() or actual_profit_usd < 0:
+            status = 'CLOSED_SL'
+            t['status'] = status
+            t['close_price'] = actual_close_p
+            t['profit_usd'] = round(actual_profit_usd, 2)
+            t['close_time'] = close_time_str
+            t['profit'] = -round(abs(actual_close_p - entry_p), 2)
+            t['close_comment'] = deal_comment
+
+            msg = f"""⚠️ <b>[VIP CHẠM CẮT LỖ (SL) - KHỚP TRÊN SÀN EXNESS MT5]</b> ⚠️
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
+📈 Lệnh: <b>{'🟢 LONG' if signal == 'LONG' else '🔴 SHORT'}</b>
+👉 <b>Entry:</b> <code>${entry_p:,.2f}</code> | <b>Vol:</b> <code>{vol} Lot</code>
+🛡️ <b>Cắt Lỗ (SL Đặt):</b> <code>${orig_sl:,.2f}</code>
+🎯 <b>TP Dự Kiến:</b> <code>${tp2:,.2f}</code>
+🛑 <b>Giá Khớp SL Thực Tế MT5:</b> <b>${actual_close_p:,.2f}</b>
+🔥 <b>Lợi Nhuận Thực Tế (Exness): {actual_profit_usd:+,.2f} USD ({t['profit']:+,.2f} giá)</b>
+📝 <i>Ticket MT5: #{ticket} | Khớp lệnh: {deal_comment}</i>
+━━━━━━━━━━━━━━━━━━
+🛡️ Sàn Exness đã kích hoạt cắt lỗ bảo vệ tài khoản chuẩn xác 100%!"""
+        elif '[tp' in deal_comment.lower() or actual_profit_usd > 0:
+            status = 'CLOSED_TP2'
+            t['status'] = status
+            t['close_price'] = actual_close_p
+            t['profit_usd'] = round(actual_profit_usd, 2)
+            t['close_time'] = close_time_str
+            t['profit'] = round(abs(actual_close_p - entry_p), 2)
+            t['close_comment'] = deal_comment
+
+            msg = f"""🎯 <b>[VIP CHỐT LỜI (TP) - KHỚP TRÊN SÀN EXNESS MT5]</b> 🎯
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
+📈 Lệnh: <b>{'🟢 LONG' if signal == 'LONG' else '🔴 SHORT'}</b>
+👉 <b>Entry:</b> <code>${entry_p:,.2f}</code> | <b>Vol:</b> <code>{vol} Lot</code>
+🛡️ <b>SL Gốc:</b> <code>${orig_sl:,.2f}</code>
+🎯 <b>Giá Khớp TP Thực Tế MT5:</b> <b>${actual_close_p:,.2f}</b>
+🎉 <b>LỢI NHUẬN THỰC TẾ (EXNESS): {actual_profit_usd:+,.2f} USD (+{abs(t['profit']):,.2f} giá)!</b>
+📝 <i>Ticket MT5: #{ticket} | Khớp lệnh: {deal_comment}</i>
+━━━━━━━━━━━━━━━━━━
+🚀 Xin chúc mừng! Kèo đã hoàn tất mục tiêu chốt lời trên sàn Exness!"""
+        else:
+            status = 'CLOSED_MANUAL'
+            t['status'] = status
+            t['close_price'] = actual_close_p
+            t['profit_usd'] = round(actual_profit_usd, 2)
+            t['close_time'] = close_time_str
+            t['profit'] = round(actual_close_p - entry_p if signal == 'LONG' else entry_p - actual_close_p, 2)
+            t['close_comment'] = deal_comment
+
+            msg = f"""ℹ️ <b>[VIP ĐÃ ĐÓNG VỊ THẾ TRÊN EXNESS MT5]</b> ℹ️
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+📈 Lệnh: <b>{'🟢 LONG' if signal == 'LONG' else '🔴 SHORT'}</b>
+👉 <b>Entry:</b> <code>${entry_p:,.2f}</code> | <b>Vol:</b> <code>{vol} Lot</code>
+🛑 <b>Giá Đóng Lệnh MT5:</b> <b>${actual_close_p:,.2f}</b>
+💵 <b>Lợi Nhuận: {actual_profit_usd:+,.2f} USD ({t['profit']:+,.2f} giá)</b>
+━━━━━━━━━━━━━━━━━━"""
+
+        history.append(t)
+        closed_any = True
+        print(f"📊 [MT5 Closed Deal] Ticket {ticket}: Price={actual_close_p}, Profit=${actual_profit_usd}, Comment={deal_comment}")
+        send_telegram(msg)
+
+    if closed_any:
+        redis_set_json('coinradar:vip_active_trades', still_active)
+        redis_set_json('coinradar:vip_trade_history', history)
+
 def run_bridge():
     print("=" * 55)
     print("🚀 EXNESS MT5 LOCAL BRIDGE ĐANG KHỞI ĐỘNG...")
@@ -51,7 +235,7 @@ def run_bridge():
     acc = mgr.get_account_summary()
     print(f"✅ ĐÃ KẾT NỐI EXNESS MT5: {acc['login']}@{acc['server']}")
     print(f"💰 Balance: ${acc['balance']:,.2f} | Equity: ${acc['equity']:,.2f}")
-    print("📡 Đang lắng nghe tín hiệu vào lệnh từ Cloud...")
+    print("📡 Đang lắng nghe tín hiệu vào lệnh & giám sát khớp lệnh sàn...")
     print("=" * 55)
 
     last_sync_time = 0
@@ -68,7 +252,10 @@ def run_bridge():
                     redis_set_json('coinradar:mt5_live_account_summary', acc_summary)
                 last_sync_time = now
 
-            # 2. Kiểm tra hàng đợi lệnh từ Cloud
+            # 2. Giám sát các vị thế MT5 đã đóng (SL/TP) để đồng bộ giá và tiền USD chuẩn xác
+            sync_closed_mt5_trades()
+
+            # 3. Kiểm tra hàng đợi lệnh từ Cloud
             queue = redis_get_json('coinradar:mt5_order_queue', []) or []
             if queue and len(queue) > 0:
                 print(f"🔔 Phát hiện {len(queue)} lệnh trong hàng đợi Cloud!")
