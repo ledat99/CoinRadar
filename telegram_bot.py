@@ -5201,22 +5201,26 @@ def auto_diamond_alert_worker():
                         system='M5_SCALP'
                     )
 
-            # 9. QUÉT TỰ ĐỘNG BẮN KÈO SWING H1 MA NỮ (VÀNG OANDA)
-            if not has_active_gold_h1 and (now - LAST_ALERT_TIME.get('GOLD_MANU_H1', 0) > 1800):
-                p_gold_manu = analyze_manu_h1_plan('GOLD')
-                if p_gold_manu and p_gold_manu.get('is_setup'):
-                    p_dir = p_gold_manu['direction']
-                    is_buy = (p_dir == 'BUY')
-                    entry_g = p_gold_manu['entry']
-                    sl_g = p_gold_manu['sl']
-                    tp1_g = p_gold_manu['tp1']
-                    tp2_g = p_gold_manu['tp2']
-                    risk_g = p_gold_manu['risk']
-                    curr_g = p_gold_manu['curr_p']
-                    s_emoji = "🟢 BUY STOP / LONG" if is_buy else "🔴 SELL STOP / SHORT"
-                    sc_g_m, sc_tier_g_m, sc_r_g_m = calculate_setup_quality_score('H1_MANU', p_gold_manu)
+            # 9. QUÉT TỰ ĐỘNG BẮN KÈO SWING H1 MA NỮ (ĐÃ TẮT - HIỆU SUẤT KÉM)
+            # Hệ thống H1 Ma Nữ thường xuyên đánh ngược trend bị quét SL.
+            # Đã tắt tự động để dồn toàn bộ nguồn lực vào M5 Scalp & Thuận Trần M30.
+            ENABLE_H1_MANU_AUTOTRADE = False
+            if ENABLE_H1_MANU_AUTOTRADE:
+                if not has_active_gold_h1 and (now - LAST_ALERT_TIME.get('GOLD_MANU_H1', 0) > 1800):
+                    p_gold_manu = analyze_manu_h1_plan('GOLD')
+                    if p_gold_manu and p_gold_manu.get('is_setup'):
+                        p_dir = p_gold_manu['direction']
+                        is_buy = (p_dir == 'BUY')
+                        entry_g = p_gold_manu['entry']
+                        sl_g = p_gold_manu['sl']
+                        tp1_g = p_gold_manu['tp1']
+                        tp2_g = p_gold_manu['tp2']
+                        risk_g = p_gold_manu['risk']
+                        curr_g = p_gold_manu['curr_p']
+                        s_emoji = "🟢 BUY STOP / LONG" if is_buy else "🔴 SELL STOP / SHORT"
+                        sc_g_m, sc_tier_g_m, sc_r_g_m = calculate_setup_quality_score('H1_MANU', p_gold_manu)
 
-                    msg_manu_g = f"""🧙‍♀️ <b>[TỰ ĐỘNG BÁO KÈO SWING H1: HỆ THỐNG MA NỮ (SENPAI THÀNH)]</b> 🧙‍♀️
+                        msg_manu_g = f"""🧙‍♀️ <b>[TỰ ĐỘNG BÁO KÈO SWING H1: HỆ THỐNG MA NỮ (SENPAI THÀNH)]</b> 🧙‍♀️
 ━━━━━━━━━━━━━━━━━━
 🥇 Tài sản: <b>VÀNG (OANDA:XAUUSD H1)</b> [🧙‍♀️ BOT 2: SWING H1]
 ⭐ <b>ĐÁNH GIÁ CHẤT LƯỢNG KÈO:</b> {sc_tier_g_m}
@@ -5234,38 +5238,38 @@ def auto_diamond_alert_worker():
 🎯 <b>Chốt Lời 2 (TP2 - Cản 2 Nến 1.8R):</b> <code>${tp2_g:,.2f}</code>
 
 🧠 <b>Chiến Thuật:</b> Lùi bao nhiêu tiến bấy nhiêu! Chờ giá quét cản Linechart H1 nảy lên khớp Buy/Sell Stop. Chốt 50% tại TP1, dời BE gồng 50% về TP2!"""
-                    send_telegram(msg_manu_g)
-                    LAST_ALERT_TIME['GOLD_MANU_H1'] = now
-                    record_new_vip_trade(
-                        asset='GOLD',
-                        symbol='XAUUSD',
-                        signal='LONG' if is_buy else 'SHORT',
-                        entry_price=entry_g,
-                        entry_stop=entry_g,
-                        sl=sl_g,
-                        tp1=tp1_g,
-                        tp2=tp2_g,
-                        sl_dist=risk_g,
-                        current_price=curr_g,
-                        system='H1_MANU'
-                    )
+                        send_telegram(msg_manu_g)
+                        LAST_ALERT_TIME['GOLD_MANU_H1'] = now
+                        record_new_vip_trade(
+                            asset='GOLD',
+                            symbol='XAUUSD',
+                            signal='LONG' if is_buy else 'SHORT',
+                            entry_price=entry_g,
+                            entry_stop=entry_g,
+                            sl=sl_g,
+                            tp1=tp1_g,
+                            tp2=tp2_g,
+                            sl_dist=risk_g,
+                            current_price=curr_g,
+                            system='H1_MANU'
+                        )
 
-            # 10. QUÉT TỰ ĐỘNG BẮN KÈO SWING H1 MA NỮ (BITCOIN)
-            if not has_active_btc_h1 and (now - LAST_ALERT_TIME.get('BTC_MANU_H1', 0) > 1800):
-                p_btc_manu = analyze_manu_h1_plan('BTC')
-                if p_btc_manu and p_btc_manu.get('is_setup'):
-                    p_dir_b = p_btc_manu['direction']
-                    is_buy_b = (p_dir_b == 'BUY')
-                    entry_b = p_btc_manu['entry']
-                    sl_b = p_btc_manu['sl']
-                    tp1_b = p_btc_manu['tp1']
-                    tp2_b = p_btc_manu['tp2']
-                    risk_b = p_btc_manu['risk']
-                    curr_b = p_btc_manu['curr_p']
-                    s_emoji_b = "🟢 BUY STOP / LONG" if is_buy_b else "🔴 SELL STOP / SHORT"
-                    sc_b_m, sc_tier_b_m, sc_r_b_m = calculate_setup_quality_score('H1_MANU', p_btc_manu)
+                # 10. QUÉT TỰ ĐỘNG BẮN KÈO SWING H1 MA NỮ (BITCOIN)
+                if not has_active_btc_h1 and (now - LAST_ALERT_TIME.get('BTC_MANU_H1', 0) > 1800):
+                    p_btc_manu = analyze_manu_h1_plan('BTC')
+                    if p_btc_manu and p_btc_manu.get('is_setup'):
+                        p_dir_b = p_btc_manu['direction']
+                        is_buy_b = (p_dir_b == 'BUY')
+                        entry_b = p_btc_manu['entry']
+                        sl_b = p_btc_manu['sl']
+                        tp1_b = p_btc_manu['tp1']
+                        tp2_b = p_btc_manu['tp2']
+                        risk_b = p_btc_manu['risk']
+                        curr_b = p_btc_manu['curr_p']
+                        s_emoji_b = "🟢 BUY STOP / LONG" if is_buy_b else "🔴 SELL STOP / SHORT"
+                        sc_b_m, sc_tier_b_m, sc_r_b_m = calculate_setup_quality_score('H1_MANU', p_btc_manu)
 
-                    msg_manu_b = f"""🧙‍♀️ <b>[TỰ ĐỘNG BÁO KÈO SWING H1: HỆ THỐNG MA NỮ (SENPAI THÀNH)]</b> 🧙‍♀️
+                        msg_manu_b = f"""🧙‍♀️ <b>[TỰ ĐỘNG BÁO KÈO SWING H1: HỆ THỐNG MA NỮ (SENPAI THÀNH)]</b> 🧙‍♀️
 ━━━━━━━━━━━━━━━━━━
 👑 Tài sản: <b>BITCOIN (BTCUSDT H1)</b> [🧙‍♀️ BOT 2: SWING H1]
 ⭐ <b>ĐÁNH GIÁ CHẤT LƯỢNG KÈO:</b> {sc_tier_b_m}
@@ -5283,21 +5287,21 @@ def auto_diamond_alert_worker():
 🎯 <b>Chốt Lời 2 (TP2 - Cản 2 Nến 1.8R):</b> <code>${tp2_b:,.1f}</code>
 
 🧠 <b>Chiến Thuật:</b> Lùi bao nhiêu tiến bấy nhiêu! Chờ giá quét cản Linechart H1 nảy lên khớp Buy/Sell Stop. Chốt 50% tại TP1, dời BE gồng 50% về TP2!"""
-                    send_telegram(msg_manu_b)
-                    LAST_ALERT_TIME['BTC_MANU_H1'] = now
-                    record_new_vip_trade(
-                        asset='BTC',
-                        symbol='BTCUSDT',
-                        signal='LONG' if is_buy_b else 'SHORT',
-                        entry_price=entry_b,
-                        entry_stop=entry_b,
-                        sl=sl_b,
-                        tp1=tp1_b,
-                        tp2=tp2_b,
-                        sl_dist=risk_b,
-                        current_price=curr_b,
-                        system='H1_MANU'
-                    )
+                        send_telegram(msg_manu_b)
+                        LAST_ALERT_TIME['BTC_MANU_H1'] = now
+                        record_new_vip_trade(
+                            asset='BTC',
+                            symbol='BTCUSDT',
+                            signal='LONG' if is_buy_b else 'SHORT',
+                            entry_price=entry_b,
+                            entry_stop=entry_b,
+                            sl=sl_b,
+                            tp1=tp1_b,
+                            tp2=tp2_b,
+                            sl_dist=risk_b,
+                            current_price=curr_b,
+                            system='H1_MANU'
+                        )
 
             # 6. HỆ THỐNG FIBO SÓNG HỒI (FIBO_WAVE - M30 CONFIRM) CHO VÀNG & BTC
             for f_asset, f_sym, f_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
