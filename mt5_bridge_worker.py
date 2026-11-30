@@ -312,20 +312,28 @@ def run_bridge():
                         is_limit = item.get('is_limit', False)
                         comment = item.get('comment', 'CoinRadar')
 
-                        # Kiểm tra chống Hedging trực tiếp trên MT5 trước khi gửi lệnh
+                        # Kiểm tra chống "Long đỉnh Short đáy" (Chỉ cho Hedge ngắn khi lệnh chính ĐÃ CÓ LÃI và ĐÃ FREE-RISK)
                         live_pos = mt5.positions_get()
-                        has_opposite = False
+                        has_unsafe_opposite = False
                         if live_pos:
                             for lp in live_pos:
                                 is_same = ("XAU" in lp.symbol and asset == 'GOLD') or ("BTC" in lp.symbol and asset == 'BTC')
                                 if is_same:
                                     lp_dir = 'LONG' if lp.type == mt5.POSITION_TYPE_BUY else 'SHORT'
                                     if lp_dir != signal:
-                                        print(f"⛔ [Bridge Chống Hedging]: Bỏ qua lệnh {signal} {asset} vì đang có vị thế {lp_dir} (#{lp.ticket}) trên MT5!")
-                                        has_opposite = True
-                                        executed_order_ids.add(item_id)
-                                        break
-                        if has_opposite:
+                                        # Kiểm tra xem vị thế ngược chiều đã có lãi & Free-risk chưa
+                                        is_safe = False
+                                        if lp_dir == 'LONG' and lp.sl >= lp.price_open and lp.profit > 0:
+                                            is_safe = True
+                                        elif lp_dir == 'SHORT' and lp.sl <= lp.price_open and lp.sl > 0 and lp.profit > 0:
+                                            is_safe = True
+
+                                        if not is_safe:
+                                            print(f"⛔ [Bridge Chống Long Đỉnh Short Đáy]: Bỏ qua {signal} {asset} vì vị thế {lp_dir} (#{lp.ticket}) đang ÂM (${lp.profit:.2f}) hoặc chưa Free-Risk!")
+                                            has_unsafe_opposite = True
+                                            executed_order_ids.add(item_id)
+                                            break
+                        if has_unsafe_opposite:
                             continue
 
                         print(f"⚡ ĐANG ĐẶT LỆNH THẬT LÊN EXNESS: {asset} {signal} @ {entry_p} | SL: {sl_p} | TP: {tp_p}")

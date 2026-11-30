@@ -292,13 +292,19 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
     trades = load_vip_trades()
     opposite_signal = 'SHORT' if signal == 'LONG' else 'LONG'
 
-    # 1. NGUYÊN TẮC BẢO VỆ VỐN: TUYỆT ĐỐI CHỐNG HEDGING (ĐÁNH 2 ĐẦU CÙNG LÚC TRÊN CÙNG 1 TÀI SẢN)
+    # 1. NGUYÊN TẮC BẢO VỆ VỐN: CHỐNG "LONG ĐỈNH - SHORT ĐÁY" (HEDGING KHI ĐANG ÂM)
+    # Nguyên tắc: Chỉ cho phép mở lệnh ngược chiều (Short/Long hedge ăn nhịp hồi ngắn) KHI VÀ CHỈ KHI
+    # vị thế chính hiện tại ĐÃ CÓ LÃI và ĐÃ BẢO VỆ VỐN (đã ăn TP1 hoặc SL đã dời về Hoà Vốn / PnL > 0)!
+    # Nếu vị thế hiện tại đang ÂM TIỀN (Floating PnL < 0) hoặc chưa đạt TP1: TUYỆT ĐỐI CẤM mở lệnh ngược chiều!
+
     # A. Kiểm tra danh sách lệnh Radar đang chạy
     for existing_t in trades:
         if existing_t.get('asset') == asset or existing_t.get('symbol') == symbol:
             if existing_t.get('signal') == opposite_signal:
-                print(f"⛔ [CHỐNG HEDGING]: Bỏ qua tín hiệu {signal} {asset} vì đang có lệnh ngược chiều {opposite_signal} ({existing_t.get('id')}) đang chạy!")
-                return None
+                # Nếu lệnh ngược chiều chưa chạm TP1 hoặc đang âm: CẤM HEDGING!
+                if not existing_t.get('tp1_hit') or existing_t.get('calc_floating_usd', 0.0) < 0:
+                    print(f"⛔ [CHỐNG LONG ĐỈNH SHORT ĐÁY]: Vị thế {opposite_signal} ({existing_t.get('id')}) chưa chạm TP1 hoặc đang ÂM. Tuyệt đối không mở {signal} để tránh bị kẹp 2 đầu!")
+                    return None
             if existing_t.get('system') == system:
                 print(f"⛔ [TRÙNG LỆNH]: Bỏ qua vì đã có lệnh {system} {signal} đang chạy!")
                 return None
@@ -320,8 +326,19 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
             if is_same_asset:
                 pos_dir = 'LONG' if 'BUY' in p.get('type', '') else 'SHORT'
                 if pos_dir == opposite_signal:
-                    print(f"⛔ [CHỐNG HEDGING MT5]: Bỏ qua tín hiệu {signal} {asset} vì sàn Exness đang có vị thế {pos_dir} (Ticket #{p.get('ticket')})!")
-                    return None
+                    profit = p.get('profit', 0.0)
+                    open_p = p.get('open_price', 0.0)
+                    sl_p = p.get('sl', 0.0)
+                    # Kiểm tra xem lệnh này đã Free-Risk / có lãi chưa
+                    is_safe = False
+                    if pos_dir == 'LONG' and sl_p >= open_p and profit > 0:
+                        is_safe = True
+                    elif pos_dir == 'SHORT' and sl_p <= open_p and sl_p > 0 and profit > 0:
+                        is_safe = True
+                    
+                    if not is_safe:
+                        print(f"⛔ [CHỐNG LONG ĐỈNH SHORT ĐÁY MT5]: Vị thế {pos_dir} (Ticket #{p.get('ticket')}) đang ÂM (${profit:.2f}) hoặc chưa Free-Risk. Tuyệt đối cấm mở {signal}!")
+                        return None
     now_dt = datetime.datetime.now(TZ_VN)
 
     # Xác định trạng thái lệnh: Đã khớp ngay (Market) hay đang chờ Limit/Stop
