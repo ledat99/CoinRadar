@@ -253,11 +253,14 @@ def modify_mt5_sl(ticket, new_sl):
         pos = positions[0]
         s_info = mt5.symbol_info(pos.symbol)
         digits = s_info.digits if s_info else 2
+        target_sl = round(float(new_sl), digits)
+        if round(float(pos.sl), digits) == target_sl:
+            return True
         req = {
             "action": mt5.TRADE_ACTION_SLTP,
             "position": ticket,
             "symbol": pos.symbol,
-            "sl": round(float(new_sl), digits),
+            "sl": target_sl,
             "tp": pos.tp
         }
         res = mt5.order_send(req)
