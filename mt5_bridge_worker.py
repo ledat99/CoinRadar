@@ -52,8 +52,14 @@ def send_telegram(text):
     """Gửi thông báo Telegram cho Admin và danh sách người dùng được duyệt."""
     try:
         url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-        users = redis_get_json('coinradar:authorized_users', [6022180065]) or [6022180065]
-        target_ids = set(users + [int(TELEGRAM_CHAT_ID)])
+        users_raw = redis_get_json('coinradar:authorized_users', [6022180065])
+        if isinstance(users_raw, dict):
+            user_list = [int(k) for k in users_raw.keys() if str(k).isdigit()]
+        elif isinstance(users_raw, list):
+            user_list = [int(u) for u in users_raw if str(u).isdigit()]
+        else:
+            user_list = []
+        target_ids = set(user_list + [int(TELEGRAM_CHAT_ID)])
         for uid in target_ids:
             try:
                 payload = {"chat_id": uid, "text": text, "parse_mode": "HTML"}
@@ -75,6 +81,7 @@ def sync_closed_mt5_trades():
 
     still_active = []
     closed_any = False
+    updated_active = False
     history = redis_get_json('coinradar:vip_trade_history', []) or []
 
     for t in active_trades:
@@ -101,6 +108,7 @@ def sync_closed_mt5_trades():
                 is_tp1_hit = (curr_price >= tp1) if signal == 'LONG' else (curr_price <= tp1)
                 if is_tp1_hit:
                     t['tp1_hit'] = True
+                    updated_active = True
                     # 1. Chốt 50% khối lượng nếu volume > 0.01 Lot
                     half_vol = round(p.volume / 2.0, 2)
                     if half_vol >= 0.01 and p.volume > 0.01:
@@ -134,6 +142,7 @@ def sync_closed_mt5_trades():
                 is_tp2_hit = (curr_price >= tp2) if signal == 'LONG' else (curr_price <= tp2)
                 if is_tp2_hit:
                     t['tp2_hit'] = True
+                    updated_active = True
                     t['runner_active'] = True
                     t['sl'] = tp1
                     print(f"🚀 [TP2 Hit] Ticket {ticket}: Dời SL lên TP1 ({tp1}) để khóa lãi và gồng dài!")
@@ -159,6 +168,7 @@ def sync_closed_mt5_trades():
                 is_tp3_hit = (curr_price >= tp3) if signal == 'LONG' else (curr_price <= tp3)
                 if is_tp3_hit:
                     t['tp3_hit'] = True
+                    updated_active = True
                     t['sl'] = tp2
                     print(f"🔥 [TP3 Hit] Ticket {ticket}: Dời SL lên TP2 ({tp2}) để khóa lãi!")
                     mgr.modify_mt5_sl(ticket, new_sl=tp2)
@@ -297,8 +307,9 @@ def sync_closed_mt5_trades():
         print(f"📊 [MT5 Closed Deal] Ticket {ticket}: Price={actual_close_p}, Profit=${actual_profit_usd}, Comment={deal_comment}")
         send_telegram(msg)
 
-    if closed_any:
+    if closed_any or updated_active:
         redis_set_json('coinradar:vip_active_trades', still_active)
+    if closed_any:
         redis_set_json('coinradar:vip_trade_history', history)
 
 def run_bridge():
