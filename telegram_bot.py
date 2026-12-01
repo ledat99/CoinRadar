@@ -441,14 +441,14 @@ def check_m15_cisd_reversal(asset, signal):
     """
     try:
         if asset == 'GOLD':
-            klines = get_oanda_klines('15', 10)
-            if len(klines) < 3: return False, "Thiếu dữ liệu M15 OANDA"
+            klines = get_oanda_klines('5', 10)
+            if len(klines) < 3: return False, "Thiếu dữ liệu M5 OANDA"
             c1, c2 = klines[1], klines[2]
             o1, cl1, h1, l1 = float(c1[1]), float(c1[4]), float(c1[2]), float(c1[3])
             o2, cl2, h2, l2 = float(c2[1]), float(c2[4]), float(c2[2]), float(c2[3])
         else: # BTC
-            klines = get_binance_klines('BTCUSDT', '15m', 10)
-            if len(klines) < 3: return False, "Thiếu dữ liệu M15 Binance"
+            klines = get_binance_klines('BTCUSDT', '5m', 10)
+            if len(klines) < 3: return False, "Thiếu dữ liệu M5 Binance"
             c1, c2 = klines[1], klines[2]
             o1, cl1, h1, l1 = float(c1[1]), float(c1[4]), float(c1[2]), float(c1[3])
             o2, cl2, h2, l2 = float(c2[1]), float(c2[4]), float(c2[2]), float(c2[3])
@@ -456,11 +456,11 @@ def check_m15_cisd_reversal(asset, signal):
         if signal == 'SHORT':
             is_cisd = (cl1 > o1) and (cl1 > max(o2, cl2)) and (cl2 < o2)
             if is_cisd:
-                return True, "Nến M15 đóng nến xác nhận CISD BULLISH (Đảo chiều sang Buy Program)"
+                return True, "Nến M5 đóng nến xác nhận CISD BULLISH (Đảo chiều sang Buy Program)"
         elif signal == 'LONG':
             is_cisd = (cl1 < o1) and (cl1 < min(o2, cl2)) and (cl2 > o2)
             if is_cisd:
-                return True, "Nến M15 đóng nến xác nhận CISD BEARISH (Đảo chiều sang Sell Program)"
+                return True, "Nến M5 đóng nến xác nhận CISD BEARISH (Đảo chiều sang Sell Program)"
 
         return False, "Chưa có tín hiệu đảo chiều CISD (Xu hướng vẫn được bảo vệ)"
     except Exception as e:
