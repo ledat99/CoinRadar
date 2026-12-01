@@ -5513,6 +5513,9 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                         handle_account_status(chat_id=chat_id)
 
                     elif text in ["/tatbot", "/stop", "/pause", "🔴 TẮT BOT (Dừng Tự Động)", "tat bot", "tắt bot"]:
+                        if str(chat_id) != str(CONFIG['TELEGRAM_CHAT_ID']):
+                            send_telegram("⛔ <b>[TỪ CHỐI TRUY CẬP]</b> Chỉ <b>Admin</b> mới có quyền Tắt/Bật bot tự động trade MT5! Bạn chỉ có quyền xem.", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+                            continue
                         set_bot_active_status(False)
                         msg_off = """🛑 <b>[TRẠNG THÁI BOT: ĐÃ TẮT TỰ ĐỘNG QUÉT & ĐẶT LỆNH]</b>
 ━━━━━━━━━━━━━━━━━━
@@ -5522,6 +5525,9 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                         send_telegram(msg_off, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
                     elif text in ["/batbot", "/startbot", "/resume", "🟢 BẬT BOT (Chạy Tự Động)", "bat bot", "bật bot"]:
+                        if str(chat_id) != str(CONFIG['TELEGRAM_CHAT_ID']):
+                            send_telegram("⛔ <b>[TỪ CHỐI TRUY CẬP]</b> Chỉ <b>Admin</b> mới có quyền Bật/Tắt bot tự động trade MT5! Bạn chỉ có quyền xem.", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+                            continue
                         set_bot_active_status(True)
                         msg_on = """🟢 <b>[TRẠNG THÁI BOT: ĐÃ BẬT HOẠT ĐỘNG TỰ ĐỘNG]</b>
 ━━━━━━━━━━━━━━━━━━
@@ -5530,6 +5536,9 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                         send_telegram(msg_on, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
                     elif text in ["/donghet", "/closeall", "/dongtatca", "🚨 ĐÓNG TOÀN BỘ LỆNH ĐANG CHẠY", "dong het", "đóng hết", "dong tat ca", "đóng tất cả"]:
+                        if str(chat_id) != str(CONFIG['TELEGRAM_CHAT_ID']):
+                            send_telegram("⛔ <b>[TỪ CHỐI TRUY CẬP]</b> Chỉ <b>Admin</b> mới có quyền đóng lệnh trên tài khoản Exness MT5!", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+                            continue
                         try:
                             # 1. Gửi lệnh đóng toàn bộ sang MT5 Bridge
                             push_mt5_action('CLOSE_ALL')
@@ -5557,6 +5566,9 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                             send_telegram(f"⚠️ Lỗi đóng toàn bộ lệnh: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
                     elif text in ["/xoapnl", "/resetpnl", "/xoatatca", "🗑️ Xoá Sạch Lịch Sử & Lệnh", "xoa lich su", "xoalichsu", "xóa lịch sử"]:
+                        if str(chat_id) != str(CONFIG['TELEGRAM_CHAT_ID']):
+                            send_telegram("⛔ <b>[TỪ CHỐI TRUY CẬP]</b> Chỉ <b>Admin</b> mới có quyền xoá lịch sử và dữ liệu lệnh!", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+                            continue
                         try:
                             save_vip_trades([])
                             save_vip_history([])
