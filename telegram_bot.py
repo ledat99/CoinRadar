@@ -784,6 +784,52 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                         remaining.append(t)
                         continue
                 
+                # Nếu đang trong Runner Mode và đạt TP3 (+3.0R): Dời SL lên TP2 để khóa chặt lãi!
+                if t.get('tp2_hit') and not t.get('tp3_hit'):
+                    tp3_risk = abs(entry_p - orig_sl) if abs(entry_p - orig_sl) > 0 else abs(entry_p - tp1) / 1.2
+                    tp3_p = round(entry_p - (tp3_risk * 3.0), dec)
+                    if curr_p <= tp3_p:
+                        t['tp3_hit'] = True
+                        t['sl'] = tp2
+                        save_vip_trades(trades)
+                        if t.get('mt5_ticket'):
+                            push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=tp2)
+                            if mt5_mgr:
+                                try:
+                                    mt5_mgr.modify_mt5_sl(t['mt5_ticket'], tp2)
+                                except Exception:
+                                    pass
+                        msg_tp3 = f"""🔥 <b>[VIP ĐẠT TP3 (+3.0R) - DỜI SL LÊN TP2]</b> 🔥
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b> | 📈 Lệnh: <b>🔴 SHORT</b>
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP3:</b> <code>${tp3_p:,.{dec}f}</code> (✅ Đã Chạm)
+🛡️ <b>SL Mới (Khóa Lãi):</b> <code>${tp2:,.{dec}f}</code> (Đã dời lên mốc TP2!)
+🚀 Tiếp tục gồng Runner tới khi có tín hiệu đảo chiều <b>CISD M15</b>!"""
+                        send_telegram(msg_tp3, reply_markup=get_main_keyboard())
+
+                # Nếu đang trong Runner Mode và đạt TP3 (+3.0R): Dời SL lên TP2 để khóa chặt lãi!
+                if t.get('tp2_hit') and not t.get('tp3_hit'):
+                    tp3_risk = abs(entry_p - orig_sl) if abs(entry_p - orig_sl) > 0 else abs(tp1 - entry_p) / 1.2
+                    tp3_p = round(entry_p + (tp3_risk * 3.0), dec)
+                    if curr_p >= tp3_p:
+                        t['tp3_hit'] = True
+                        t['sl'] = tp2
+                        save_vip_trades(trades)
+                        if t.get('mt5_ticket'):
+                            push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=tp2)
+                            if mt5_mgr:
+                                try:
+                                    mt5_mgr.modify_mt5_sl(t['mt5_ticket'], tp2)
+                                except Exception:
+                                    pass
+                        msg_tp3 = f"""🔥 <b>[VIP ĐẠT TP3 (+3.0R) - DỜI SL LÊN TP2]</b> 🔥
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b> | 📈 Lệnh: <b>🟢 LONG</b>
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP3:</b> <code>${tp3_p:,.{dec}f}</code> (✅ Đã Chạm)
+🛡️ <b>SL Mới (Khóa Lãi):</b> <code>${tp2:,.{dec}f}</code> (Đã dời lên mốc TP2!)
+🚀 Tiếp tục gồng Runner tới khi có tín hiệu đảo chiều <b>CISD M15</b>!"""
+                        send_telegram(msg_tp3, reply_markup=get_main_keyboard())
+
                 # Nếu đang trong Runner Mode và xuất hiện CISD M15 đảo chiều: Chốt lời toàn bộ!
                 if is_cisd_rev:
                     t['close_price'] = curr_p
@@ -1027,6 +1073,52 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                         remaining.append(t)
                         continue
                 
+                # Nếu đang trong Runner Mode và đạt TP3 (+3.0R): Dời SL lên TP2 để khóa chặt lãi!
+                if t.get('tp2_hit') and not t.get('tp3_hit'):
+                    tp3_risk = abs(entry_p - orig_sl) if abs(entry_p - orig_sl) > 0 else abs(entry_p - tp1) / 1.2
+                    tp3_p = round(entry_p - (tp3_risk * 3.0), dec)
+                    if curr_p <= tp3_p:
+                        t['tp3_hit'] = True
+                        t['sl'] = tp2
+                        save_vip_trades(trades)
+                        if t.get('mt5_ticket'):
+                            push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=tp2)
+                            if mt5_mgr:
+                                try:
+                                    mt5_mgr.modify_mt5_sl(t['mt5_ticket'], tp2)
+                                except Exception:
+                                    pass
+                        msg_tp3 = f"""🔥 <b>[VIP ĐẠT TP3 (+3.0R) - DỜI SL LÊN TP2]</b> 🔥
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b> | 📈 Lệnh: <b>🔴 SHORT</b>
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP3:</b> <code>${tp3_p:,.{dec}f}</code> (✅ Đã Chạm)
+🛡️ <b>SL Mới (Khóa Lãi):</b> <code>${tp2:,.{dec}f}</code> (Đã dời lên mốc TP2!)
+🚀 Tiếp tục gồng Runner tới khi có tín hiệu đảo chiều <b>CISD M15</b>!"""
+                        send_telegram(msg_tp3, reply_markup=get_main_keyboard())
+
+                # Nếu đang trong Runner Mode và đạt TP3 (+3.0R): Dời SL lên TP2 để khóa chặt lãi!
+                if t.get('tp2_hit') and not t.get('tp3_hit'):
+                    tp3_risk = abs(entry_p - orig_sl) if abs(entry_p - orig_sl) > 0 else abs(tp1 - entry_p) / 1.2
+                    tp3_p = round(entry_p + (tp3_risk * 3.0), dec)
+                    if curr_p >= tp3_p:
+                        t['tp3_hit'] = True
+                        t['sl'] = tp2
+                        save_vip_trades(trades)
+                        if t.get('mt5_ticket'):
+                            push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=tp2)
+                            if mt5_mgr:
+                                try:
+                                    mt5_mgr.modify_mt5_sl(t['mt5_ticket'], tp2)
+                                except Exception:
+                                    pass
+                        msg_tp3 = f"""🔥 <b>[VIP ĐẠT TP3 (+3.0R) - DỜI SL LÊN TP2]</b> 🔥
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b> | 📈 Lệnh: <b>🟢 LONG</b>
+👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP3:</b> <code>${tp3_p:,.{dec}f}</code> (✅ Đã Chạm)
+🛡️ <b>SL Mới (Khóa Lãi):</b> <code>${tp2:,.{dec}f}</code> (Đã dời lên mốc TP2!)
+🚀 Tiếp tục gồng Runner tới khi có tín hiệu đảo chiều <b>CISD M15</b>!"""
+                        send_telegram(msg_tp3, reply_markup=get_main_keyboard())
+
                 # Nếu đang trong Runner Mode và xuất hiện CISD M15 đảo chiều: Chốt lời toàn bộ!
                 if is_cisd_rev:
                     t['close_price'] = curr_p
