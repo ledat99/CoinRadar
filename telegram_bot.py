@@ -757,19 +757,28 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 if not t.get('runner_active'):
                     if not is_cisd_rev:
                         t['runner_active'] = True
+                        t['sl'] = tp1
                         save_vip_trades(trades)
-                        msg_runner = f"""🚀 <b>[VIP ĐÃ ĐẠT TP2 - BẬT CHẾ ĐỘ GỒNG RUNNER THEO CISD M15]</b> 🚀
+                        if t.get('mt5_ticket'):
+                            push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=tp1)
+                            if mt5_mgr:
+                                try:
+                                    mt5_mgr.modify_mt5_sl(t['mt5_ticket'], tp1)
+                                except Exception:
+                                    pass
+                        msg_runner = f"""🚀 <b>[VIP ĐÃ ĐẠT TP2 - DỜI SL LÊN TP1 & GỒNG RUNNER THEO CISD M15]</b> 🚀
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
 🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🔴 SHORT</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code> (✅ Đã Chạm)
+🛡️ <b>SL Mới (Khóa Lãi):</b> <code>${tp1:,.{dec}f}</code> (Đã dời lên mốc TP1!)
 💵 <b>Giá Hiện Tại Lúc Chạm:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>Lợi Nhuận Hiện Tại: +{abs(profit):,.{dec}f} {unit} (R:R > 1:2.5)!</b>
 ━━━━━━━━━━━━━━━━━━
 🧠 <b>CHIẾN THUẬT GỒNG SÓNG THÔNG MINH:</b>
+• Đã dời SL lên đúng mốc <b>TP1 (${tp1:,.{dec}f})</b> — Khóa chặt lợi nhuận, gồng dài không rủi ro!
 • Khung M15 đang đẩy mạnh, CHƯA XUẤT HIỆN tín hiệu đảo chiều CISD!
-• Không chốt non: Tiếp tục gồng phần Runner còn lại. Nếu giá đi Sideway mà nổ Volume Breakout thì tiếp tục gồng!
 • Lệnh chỉ chốt toàn bộ khi M15 xác nhận đóng nến CISD Bullish (Đảo chiều sang Buy Program)!"""
                         send_telegram(msg_runner, reply_markup=get_main_keyboard())
                         remaining.append(t)
@@ -991,19 +1000,28 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 if not t.get('runner_active'):
                     if not is_cisd_rev:
                         t['runner_active'] = True
+                        t['sl'] = tp1
                         save_vip_trades(trades)
-                        msg_runner = f"""🚀 <b>[VIP ĐÃ ĐẠT TP2 - BẬT CHẾ ĐỘ GỒNG RUNNER THEO CISD M15]</b> 🚀
+                        if t.get('mt5_ticket'):
+                            push_mt5_action('MODIFY_SL', ticket=t['mt5_ticket'], new_sl=tp1)
+                            if mt5_mgr:
+                                try:
+                                    mt5_mgr.modify_mt5_sl(t['mt5_ticket'], tp1)
+                                except Exception:
+                                    pass
+                        msg_runner = f"""🚀 <b>[VIP ĐÃ ĐẠT TP2 - DỜI SL LÊN TP1 & GỒNG RUNNER THEO CISD M15]</b> 🚀
 ━━━━━━━━━━━━━━━━━━
 💰 Tài sản: <b>{sym_name}</b>
 🎯 Phương pháp: <b>{sys_name}</b>
 📈 Lệnh: <b>🟢 LONG</b>
 👉 <b>Entry:</b> <code>${entry_p:,.{dec}f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.{dec}f}</code> (✅ Đã Chạm)
+🛡️ <b>SL Mới (Khóa Lãi):</b> <code>${tp1:,.{dec}f}</code> (Đã dời lên mốc TP1!)
 💵 <b>Giá Hiện Tại Lúc Chạm:</b> <b>${curr_p:,.{dec}f}</b>
 🔥 <b>Lợi Nhuận Hiện Tại: +{abs(profit):,.{dec}f} {unit} (R:R > 1:2.5)!</b>
 ━━━━━━━━━━━━━━━━━━
 🧠 <b>CHIẾN THUẬT GỒNG SÓNG THÔNG MINH:</b>
+• Đã dời SL lên đúng mốc <b>TP1 (${tp1:,.{dec}f})</b> — Khóa chặt lợi nhuận, gồng dài không rủi ro!
 • Khung M15 đang đẩy mạnh, CHƯA XUẤT HIỆN tín hiệu đảo chiều CISD!
-• Không chốt non: Tiếp tục gồng phần Runner còn lại. Nếu giá đi Sideway mà nổ Volume Breakout thì tiếp tục gồng!
 • Lệnh chỉ chốt toàn bộ khi M15 xác nhận đóng nến CISD Bearish (Đảo chiều sang Sell Program)!"""
                         send_telegram(msg_runner, reply_markup=get_main_keyboard())
                         remaining.append(t)

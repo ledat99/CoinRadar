@@ -129,6 +129,28 @@ def sync_closed_mt5_trades():
 🚀 Tiếp tục gồng phần còn lại về TP2: <code>${tp2:,.2f}</code>!"""
                     send_telegram(msg_tp1)
 
+            # Kiểm tra TP2: Dời SL lên TP1 để giữ chặt lãi và gồng dài
+            if t.get('tp1_hit') and not t.get('tp2_hit') and tp2 > 0 and tp1 > 0:
+                is_tp2_hit = (curr_price >= tp2) if signal == 'LONG' else (curr_price <= tp2)
+                if is_tp2_hit:
+                    t['tp2_hit'] = True
+                    t['runner_active'] = True
+                    t['sl'] = tp1
+                    print(f"🚀 [TP2 Hit] Ticket {ticket}: Dời SL lên TP1 ({tp1}) để khóa lãi và gồng dài!")
+                    mgr.modify_mt5_sl(ticket, new_sl=tp1)
+
+                    msg_tp2 = f"""🚀 <b>[VIP ĐÃ ĐẠT TP2 TRÊN EXNESS MT5 - DỜI SL LÊN TP1]</b> 🚀
+━━━━━━━━━━━━━━━━━━
+💰 Tài sản: <b>{sym_name}</b>
+🎯 Phương pháp: <b>{sys_name}</b>
+📈 Lệnh: <b>{'🟢 LONG' if signal == 'LONG' else '🔴 SHORT'}</b>
+👉 <b>Entry:</b> <code>${entry_p:,.2f}</code> | 🎯 <b>TP2:</b> <code>${tp2:,.2f}</code> (✅ Đã Chạm)
+🛡️ <b>SL Mới (Khóa Lãi):</b> <code>${tp1:,.2f}</code> (Đã dời lên mốc TP1!)
+💵 <b>Giá Hiện Tại:</b> <b>${curr_price:,.2f}</b>
+━━━━━━━━━━━━━━━━━━
+✅ Đã dời SL lên đúng mốc <b>TP1 (${tp1:,.2f})</b> trên sàn Exness MT5 để khóa chặt lợi nhuận và tiếp tục gồng dài!"""
+                    send_telegram(msg_tp2)
+
             still_active.append(t)
             continue
 
