@@ -365,6 +365,16 @@ def run_bridge():
                         is_limit = item.get('is_limit', False)
                         comment = item.get('comment', 'CoinRadar')
 
+                        # Chặn vào lệnh Vàng khi thị trường đóng cửa hoặc sắp đóng cửa (giờ VN)
+                        if asset == 'GOLD':
+                            now_vn = datetime.datetime.now(TZ_VN)
+                            wd = now_vn.weekday()
+                            hm = now_vn.hour * 60 + now_vn.minute
+                            if (wd == 5 and hm >= 180) or wd == 6 or (wd == 0 and hm < 315) or (180 <= hm < 315):
+                                print(f"⛔ [Bridge] Bỏ qua lệnh {asset} {signal} vì thị trường Vàng đang đóng cửa / sắp đóng cửa!")
+                                executed_order_ids.add(item_id)
+                                continue
+
                         # Kiểm tra chống "Long đỉnh Short đáy" (Chỉ cho Hedge ngắn khi lệnh chính ĐÃ CÓ LÃI và ĐÃ FREE-RISK)
                         live_pos = mt5.positions_get()
                         has_unsafe_opposite = False

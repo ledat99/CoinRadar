@@ -288,7 +288,33 @@ def push_mt5_action(action, **kwargs):
     except Exception as e:
         print(f"Lỗi đẩy queue MT5: {e}")
 
+def is_gold_trading_allowed():
+    """
+    Kiểm tra giờ giao dịch Vàng (XAUUSD) trên Exness theo giờ Việt Nam (UTC+7):
+    - Chặn cuối tuần: từ 03:00 sáng Thứ 7 đến 05:15 sáng Thứ 2 (tránh đóng cửa & spread giãn).
+    - Chặn giờ sắp đóng cửa / rollover hàng ngày: 03:00 - 05:15 sáng hàng ngày.
+    """
+    now_vn = datetime.datetime.now(TZ_VN)
+    wd = now_vn.weekday()  # 0=Thứ 2, ..., 5=Thứ 7, 6=Chủ Nhật
+    hm = now_vn.hour * 60 + now_vn.minute
+
+    if wd == 5 and hm >= 3 * 60:
+        return False, "Thị trường Vàng sắp/đã đóng cửa cuối tuần (Thứ 7)"
+    if wd == 6:
+        return False, "Thị trường Vàng đóng cửa cuối tuần (Chủ Nhật)"
+    if wd == 0 and hm < 5 * 60 + 15:
+        return False, "Thị trường Vàng chưa mở cửa ổn định đầu tuần (trước 05:15 Thứ 2)"
+    if 3 * 60 <= hm < 5 * 60 + 15:
+        return False, "Thị trường Vàng sắp đóng cửa / giãn spread rollover (03:00 - 05:15)"
+    return True, "OK"
+
 def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1, tp2, sl_dist, is_limit=False, current_price=None, system='M5_SCALP'):
+    if asset == 'GOLD':
+        allowed, reason = is_gold_trading_allowed()
+        if not allowed:
+            print(f"⛔ [BỎ QUA VÀO LỆNH VÀNG]: {reason}")
+            return None
+
     trades = load_vip_trades()
     opposite_signal = 'SHORT' if signal == 'LONG' else 'LONG'
 
