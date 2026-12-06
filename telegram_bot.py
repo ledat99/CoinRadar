@@ -5871,10 +5871,10 @@ def _eval_madrid_tf(bars, dec, asset, tf_label):
     is_setup = False
     signal = None
     if (cross_up or cross_dn) and not is_sideway:
-        if cross_up and (asset != 'GOLD' or closes[-2] > box_high * 0.999):
+        if cross_up and (asset != 'GOLD' or tf_label != 'H4' or closes[-2] > box_high * 0.999):
             is_setup = True
             signal = 'LONG'
-        elif cross_dn and (asset != 'GOLD' or closes[-2] < box_low * 1.001):
+        elif cross_dn and (asset != 'GOLD' or tf_label != 'H4' or closes[-2] < box_low * 1.001):
             is_setup = True
             signal = 'SHORT'
 
