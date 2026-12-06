@@ -532,6 +532,8 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
             sys_name = "📐 [FIBO SÓNG HỒI M30]"
         elif sys_code == 'THUAN_TRAN_M30':
             sys_name = "🥋 [THUẬN TRẦN ALA M30]"
+        elif sys_code == 'MOMENTUM_M5':
+            sys_name = "🌊 [SĂN SÓNG SẬP / BỨT PHÁ M5]"
         else:
             sys_name = "⚡ [SCALP M5 - VOLUME PROFILE]"
             
@@ -5624,6 +5626,103 @@ def sleep_until_next_m5():
         sleep_sec += 300
     return sleep_sec
 
+def analyze_momentum_breakout_m5(asset):
+    """
+    Hệ thống SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (Flash Crash & Breakout Hunter):
+    Bắt ngay các cú sập mạnh / bứt phá mạnh mà không cần đợi hồi về cản OB hay Fibo:
+    1. Phá vỡ cấu trúc 12 nến M5 gần nhất (1 tiếng):
+       - SHORT: Giá đóng cửa M5 đâm thủng đáy thấp nhất 12 nến trước.
+       - LONG: Giá đóng cửa M5 vượt đỉnh cao nhất 12 nến trước.
+    2. Thỏa mãn 1 trong 2 điều kiện lực nến Displacement:
+       - (A) Siêu xung lực đặc thân: Body >= 2.2x TB 14 nến và tỷ lệ Thân/Biên độ >= 0.75.
+       - (B) Xung lực kèm Volume đột biến: Body >= 1.5x TB 14 nến, tỷ lệ >= 0.55 và Vol >= 1.4x TB 20 nến.
+    3. Chống Fomo đuối lực: Tổng biên độ nến <= 4.5x ATR trung bình.
+    """
+    try:
+        dec = 2 if asset == 'GOLD' else 1
+        if asset == 'GOLD':
+            klines = get_oanda_klines('5', 30)
+            buf = 0.5
+        else:
+            klines = get_binance_klines('BTCUSDT', '5m', 30)
+            buf = 30.0
+
+        if not klines or len(klines) < 26:
+            return None
+
+        # klines[0] là nến đang chạy, klines[1] là nến M5 vừa đóng cửa
+        c1 = klines[1]
+        prev = klines[2:26]  # 24 nến trước đó (klines sắp xếp mới -> cũ)
+        o1, h1, l1, cl1, v1 = float(c1[1]), float(c1[2]), float(c1[3]), float(c1[4]), float(c1[5])
+        rng1 = h1 - l1
+        body1 = abs(cl1 - o1)
+        if rng1 <= 0:
+            return None
+
+        ranges14 = [float(x[2]) - float(x[3]) for x in prev[:14]]
+        bodies14 = [abs(float(x[4]) - float(x[1])) for x in prev[:14]]
+        vols20 = [float(x[5]) for x in prev[:20]]
+
+        avg_rng = sum(ranges14) / len(ranges14)
+        avg_body = sum(bodies14) / len(bodies14)
+        avg_vol = sum(vols20) / len(vols20)
+        if avg_rng <= 0 or avg_body <= 0 or avg_vol <= 0:
+            return None
+
+        low12 = min(float(x[3]) for x in prev[:12])
+        high12 = max(float(x[2]) for x in prev[:12])
+        ratio = body1 / rng1
+
+        is_super_disp = (body1 >= 2.2 * avg_body) and (ratio >= 0.75) and (rng1 <= 4.5 * avg_rng)
+        is_vol_disp = (body1 >= 1.5 * avg_body) and (ratio >= 0.55) and (v1 >= 1.4 * avg_vol) and (rng1 <= 4.5 * avg_rng)
+        if not (is_super_disp or is_vol_disp):
+            return None
+
+        curr_p = float(klines[0][4])
+        trigger_tag = "SIÊU XUNG LỰC ĐẶC THÂN (SUPER DISPLACEMENT)" if is_super_disp else "XUNG LỰC KÈM ĐỘT BIẾN VOLUME"
+
+        if cl1 < o1 and cl1 < low12:
+            signal = 'SHORT'
+            raw_sl = h1 + buf
+            max_sl = curr_p + max(2.2 * avg_rng, buf * 2)
+            min_sl = curr_p + max(0.8 * avg_rng, buf * 2)
+            sl = round(min(max(raw_sl, min_sl), max_sl), dec)
+            sl_dist = abs(sl - curr_p)
+            tp1 = round(curr_p - sl_dist * 1.2, dec)
+            tp2 = round(curr_p - sl_dist * 2.5, dec)
+            break_lvl = low12
+        elif cl1 > o1 and cl1 > high12:
+            signal = 'LONG'
+            raw_sl = l1 - buf
+            max_sl = curr_p - max(2.2 * avg_rng, buf * 2)
+            min_sl = curr_p - max(0.8 * avg_rng, buf * 2)
+            sl = round(max(min(raw_sl, min_sl), max_sl), dec)
+            sl_dist = abs(curr_p - sl)
+            tp1 = round(curr_p + sl_dist * 1.2, dec)
+            tp2 = round(curr_p + sl_dist * 2.5, dec)
+            break_lvl = high12
+        else:
+            return None
+
+        return {
+            'is_setup': True,
+            'asset': asset,
+            'signal': signal,
+            'curr_p': round(curr_p, dec),
+            'sl': sl,
+            'tp1': tp1,
+            'tp2': tp2,
+            'sl_dist': round(sl_dist, dec),
+            'break_lvl': round(break_lvl, dec),
+            'body_mult': round(body1 / avg_body, 2),
+            'vol_mult': round(v1 / avg_vol, 2),
+            'ratio_pct': round(ratio * 100),
+            'trigger_tag': trigger_tag
+        }
+    except Exception as e:
+        print(f"Lỗi analyze_momentum_breakout_m5({asset}): {e}")
+        return None
+
 def auto_diamond_alert_worker():
     """
     Quét tự động ngầm đồng bộ chuẩn M5 (mỗi 5 phút tại các mốc giờ chẵn :00, :05, :10, :15...)
@@ -6170,6 +6269,41 @@ def auto_diamond_alert_worker():
                             sl_dist=abs(t_plan['curr_p'] - t_plan['sl']),
                             current_price=t_plan['curr_p'], system='THUAN_TRAN_M30'
                         )
+
+            # 11. HỆ THỐNG SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (MOMENTUM BREAKDOWN & BREAKOUT)
+            for m_asset, m_sym, m_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+                has_active_mom = any(t.get('symbol') == m_sym and t.get('system') == 'MOMENTUM_M5' for t in active_trades)
+                if not has_active_mom and (now - LAST_ALERT_TIME.get(f'{m_asset}_MOMENTUM', 0) > 900):
+                    m_plan = analyze_momentum_breakout_m5(m_asset)
+                    if m_plan and m_plan.get('is_setup'):
+                        m_name = "🥇 VÀNG (XAUUSD)" if m_asset == 'GOLD' else "👑 BITCOIN (BTCUSDT)"
+                        m_sgn = "🔴 SHORT (BẮT SÓNG SẬP)" if m_plan['signal'] == 'SHORT' else "🟢 LONG (BẮT SÓNG BỨT PHÁ)"
+                        break_txt = "đâm thủng đáy 12 nến M5" if m_plan['signal'] == 'SHORT' else "phá đỉnh 12 nến M5"
+                        msg_mom = (
+                            f"🌊 <b>[BOT SĂN SÓNG SẬP / BỨT PHÁ M5 - {m_name}]</b> 🌊\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"⚡ <b>Xác nhận:</b> <b>{m_plan['trigger_tag']}</b>\n"
+                            f"• Nến M5 vừa đóng {break_txt} (Mốc: <code>${m_plan['break_lvl']:,.{m_dec}f}</code>)\n"
+                            f"• Lực nến: Gấp <b>{m_plan['body_mult']}x</b> trung bình | Đặc thân: <b>{m_plan['ratio_pct']}%</b> | Vol: <b>{m_plan['vol_mult']}x</b>\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"🚀 <b>LỆNH VÀO NGAY (MARKET): {m_sgn}</b>\n"
+                            f"• 👉 <b>Entry:</b> <code>${m_plan['curr_p']:,.{m_dec}f}</code>\n"
+                            f"• 🛡️ <b>SL (Sau nến xung lực):</b> <code>${m_plan['sl']:,.{m_dec}f}</code> (~{m_plan['sl_dist']:,.{m_dec}f})\n"
+                            f"• 🎯 <b>TP1 (1.2R - Chốt 50% & Dời BE):</b> <code>${m_plan['tp1']:,.{m_dec}f}</code>\n"
+                            f"• 🎯 <b>TP2 (2.5R - Dời SL TP1 & Gồng CISD M5):</b> <code>${m_plan['tp2']:,.{m_dec}f}</code>\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"💡 <i>Chuyên trị các pha đổ đèo / bứt phá mạnh không hồi về cản!</i>"
+                        )
+                        res_t = record_new_vip_trade(
+                            asset=m_asset, symbol=m_sym, signal=m_plan['signal'],
+                            entry_price=m_plan['curr_p'], entry_stop=m_plan['curr_p'],
+                            sl=m_plan['sl'], tp1=m_plan['tp1'], tp2=m_plan['tp2'],
+                            sl_dist=m_plan['sl_dist'],
+                            current_price=m_plan['curr_p'], system='MOMENTUM_M5'
+                        )
+                        if res_t:
+                            send_telegram(msg_mom)
+                            LAST_ALERT_TIME[f'{m_asset}_MOMENTUM'] = now
 
 
         except Exception as e:
