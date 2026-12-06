@@ -6688,7 +6688,7 @@ def auto_diamond_alert_worker():
                             LAST_ALERT_TIME[f'{m_asset}_MOMENTUM'] = now
 
             # 12. QUÉT TỰ ĐỘNG 2 LUỒNG ĐỘC LẬP MADRID RIBBON: H4 & D1 (CHỐNG SIDEWAY - GỒNG KHÔNG GIỚI HẠN TP)
-            for mr_asset, mr_sym, mr_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1), ('ETH', 'ETHUSDT', 2)]:
+            for mr_asset, mr_sym, mr_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
                 mr_plan = analyze_madrid_ribbon_plan(mr_asset)
                 if not mr_plan:
                     continue
