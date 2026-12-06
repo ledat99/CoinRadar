@@ -544,28 +544,31 @@ def check_m15_cisd_reversal(asset, signal):
     except Exception as e:
         return False, str(e)
 
-def check_madrid_cross_exit(asset, signal):
-    """Kiểm tra xem nến H4 vừa đóng có MMA15 cắt ngược lại MMA90 không để chốt toàn bộ sóng Swing."""
+def check_madrid_cross_exit(asset, signal, tf='240'):
+    """Kiểm tra xem nến H4 hoặc D1 vừa đóng có MMA15 cắt ngược lại MMA90 không để chốt toàn bộ sóng Swing."""
     try:
         if asset == 'GOLD':
-            k_h4 = get_oanda_klines('240', 300)
+            klines = get_oanda_klines(tf, 300)
         elif asset == 'ETH':
-            k_h4 = get_binance_klines('ETHUSDT', '4h', 300)
+            iv = '1d' if tf == 'D' else '4h'
+            klines = get_binance_klines('ETHUSDT', iv, 300)
         else:
-            k_h4 = get_binance_klines('BTCUSDT', '4h', 300)
-        if not k_h4 or len(k_h4) < 96:
-            return False, "Thiếu dữ liệu H4"
-        h4 = list(reversed(k_h4))
-        closes = [float(x[4]) for x in h4]
+            iv = '1d' if tf == 'D' else '4h'
+            klines = get_binance_klines('BTCUSDT', iv, 300)
+        if not klines or len(klines) < 96:
+            return False, "Thiếu dữ liệu"
+        bars = list(reversed(klines))
+        closes = [float(x[4]) for x in bars]
         ema15 = _calc_ema_series(closes, 15)
         ema90 = _calc_ema_series(closes, 90)
         c1_15, c1_90 = ema15[-2], ema90[-2]
         c2_15, c2_90 = ema15[-3], ema90[-3]
+        tf_lbl = "D1" if tf == 'D' else "H4"
         if signal == 'LONG' and (c2_15 >= c2_90) and (c1_15 < c1_90):
-            return True, f"H4 MMA15 ({c1_15:,.2f}) vừa cắt XUỐNG dưới MMA90 ({c1_90:,.2f})"
+            return True, f"{tf_lbl} MMA15 ({c1_15:,.2f}) vừa cắt XUỐNG dưới MMA90 ({c1_90:,.2f})"
         if signal == 'SHORT' and (c2_15 <= c2_90) and (c1_15 > c1_90):
-            return True, f"H4 MMA15 ({c1_15:,.2f}) vừa cắt LÊN trên MMA90 ({c1_90:,.2f})"
-        return False, "MMA15 vẫn giữ vững hướng xu hướng"
+            return True, f"{tf_lbl} MMA15 ({c1_15:,.2f}) vừa cắt LÊN trên MMA90 ({c1_90:,.2f})"
+        return False, f"{tf_lbl} MMA15 vẫn giữ vững hướng xu hướng"
     except Exception as e:
         return False, str(e)
 
@@ -613,8 +616,10 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
             sys_name = "🥋 [THUẬN TRẦN ALA M30]"
         elif sys_code == 'MOMENTUM_M5':
             sys_name = "🌊 [SĂN SÓNG SẬP / BỨT PHÁ M5]"
-        elif sys_code == 'MADRID_SWING':
-            sys_name = "🎀 [MADRID RIBBON SWING H4/D1]"
+        elif sys_code in ['MADRID_SWING', 'MADRID_H4']:
+            sys_name = "🎀 [MADRID RIBBON SWING H4]"
+        elif sys_code == 'MADRID_D1':
+            sys_name = "📅 [MADRID RIBBON SWING D1]"
         else:
             sys_name = "⚡ [SCALP M5 - VOLUME PROFILE]"
             
@@ -633,8 +638,9 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
             remaining.append(t)
             continue
 
-        # XỬ LÝ RIÊNG CHO HỆ THỐNG SWING KHÔNG GIỚI HẠN TP (MADRID_SWING)
-        if sys_code == 'MADRID_SWING':
+        # XỬ LÝ RIÊNG CHO HỆ THỐNG SWING KHÔNG GIỚI HẠN TP (MADRID_SWING / MADRID_H4 / MADRID_D1)
+        if sys_code in ['MADRID_SWING', 'MADRID_H4', 'MADRID_D1']:
+            tf_code = 'D' if sys_code == 'MADRID_D1' else '240'
             risk_pts = t.get('sl_dist') or abs(entry_p - orig_sl) or 1.0
             cur_r = ((curr_p - entry_p) / risk_pts) if signal == 'LONG' else ((entry_p - curr_p) / risk_pts)
             sl_hit = (curr_p <= sl) if signal == 'LONG' else (curr_p >= sl)
@@ -674,8 +680,8 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                     save_vip_trades(trades)
                     send_telegram(f"🚀 <b>[MADRID SWING: SÓNG ĐẠT +{m_r}R!]</b> 🚀\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Entry: <code>${entry_p:,.{dec}f}</code> ➔ Hiện tại: <b>${curr_p:,.{dec}f}</b> (+{cur_r:.1f}R)\n• Tiếp tục gồng siêu sóng tới khi H4 MMA15 cắt ngược MMA90!", reply_markup=get_main_keyboard())
 
-            # 4. Kiểm tra thoát lệnh khi MMA15 cắt ngược MMA90 trên H4
-            is_exit, exit_reason = check_madrid_cross_exit(t['asset'], signal)
+            # 4. Kiểm tra thoát lệnh khi MMA15 cắt ngược MMA90 trên H4 hoặc D1
+            is_exit, exit_reason = check_madrid_cross_exit(t['asset'], signal, tf=tf_code)
             if is_exit:
                 t['close_price'] = curr_p
                 t['close_time'] = time_str
@@ -1817,8 +1823,10 @@ def format_single_trade_block(t, index=None):
         sys_tag = "🥋 [THUẬN TRẦN M30]"
     elif t.get('system') == 'MOMENTUM_M5':
         sys_tag = "🌊 [SĂN SÓNG SẬP / BỨT PHÁ M5]"
-    elif t.get('system') == 'MADRID_SWING':
-        sys_tag = "🎀 [MADRID RIBBON SWING H4/D1]"
+    elif t.get('system') in ['MADRID_SWING', 'MADRID_H4']:
+        sys_tag = "🎀 [MADRID SWING H4]"
+    elif t.get('system') == 'MADRID_D1':
+        sys_tag = "📅 [MADRID SWING D1]"
     else:
         sys_tag = "⚡ [SCALP M5 - VP]"
     source_tag = "🏦 EXNESS" if t.get('mt5_ticket') else "📡 TÍN HIỆU"
@@ -5791,12 +5799,120 @@ def _calc_ema_series(closes, period):
         emas.append(p * k + emas[-1] * (1 - k))
     return emas
 
+def _calc_adx_latest(highs, lows, closes, period=14):
+    if len(closes) < period * 2 + 2:
+        return 25.0
+    trs, plus_dms, minus_dms = [], [], []
+    for i in range(1, len(closes)):
+        tr = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        pdm = up if (up > dn and up > 0) else 0.0
+        mdm = dn if (dn > up and dn > 0) else 0.0
+        trs.append(tr)
+        plus_dms.append(pdm)
+        minus_dms.append(mdm)
+    alpha = 1.0 / period
+    atr_s, pdm_s, mdm_s = trs[0], plus_dms[0], minus_dms[0]
+    dxs = []
+    for i in range(1, len(trs)):
+        atr_s = alpha * trs[i] + (1 - alpha) * atr_s
+        pdm_s = alpha * plus_dms[i] + (1 - alpha) * pdm_s
+        mdm_s = alpha * minus_dms[i] + (1 - alpha) * minus_dms[i] if False else alpha * minus_dms[i] + (1 - alpha) * mdm_s
+        pdi = 100.0 * pdm_s / (atr_s + 1e-9)
+        mdi = 100.0 * mdm_s / (atr_s + 1e-9)
+        dx = 100.0 * abs(pdi - mdi) / (pdi + mdi + 1e-9)
+        dxs.append(dx)
+    if not dxs:
+        return 25.0
+    adx_val = dxs[0]
+    for dx in dxs[1:]:
+        adx_val = alpha * dx + (1 - alpha) * adx_val
+    return round(adx_val, 1)
+
+def _eval_madrid_tf(bars, dec, asset, tf_label):
+    """Đánh giá độc lập 1 khung (H4 hoặc D1) kèm bộ lọc nhận biết Sideway vùng nến."""
+    closes = [float(x[4]) for x in bars]
+    highs = [float(x[2]) for x in bars]
+    lows = [float(x[3]) for x in bars]
+    ema15 = _calc_ema_series(closes, 15)
+    ema90 = _calc_ema_series(closes, 90)
+
+    trs = [max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])) for i in range(1, len(bars))]
+    atr14 = sum(trs[-15:-1]) / 14.0 if len(trs) >= 15 else (closes[-1] * 0.01)
+    adx14 = _calc_adx_latest(highs[:-1], lows[:-1], closes[:-1], 14)
+
+    c1_15, c1_90 = ema15[-2], ema90[-2]
+    c2_15, c2_90 = ema15[-3], ema90[-3]
+    slope90_up = ema90[-2] > ema90[-6]
+    slope90_dn = ema90[-2] < ema90[-6]
+
+    # Đếm số lần cắt xoắn dây trong 16 nến gần nhất (dấu hiệu vùng nến Sideway)
+    whipsaw_cnt = 0
+    for j in range(len(closes) - 17, len(closes) - 2):
+        if (ema15[j] - ema90[j]) * (ema15[j - 1] - ema90[j - 1]) <= 0:
+            whipsaw_cnt += 1
+
+    # Vùng nến hộp 15 nến trước đó
+    box_high = max(highs[-17:-2])
+    box_low = min(lows[-17:-2])
+    in_sideway_box = (closes[-2] <= box_high * 0.999) and (closes[-2] >= box_low * 1.001)
+
+    if asset == 'GOLD':
+        is_sideway = (whipsaw_cnt >= 2) or (tf_label == 'H4' and in_sideway_box)
+        sideway_reason = f"Kẹt trong Vùng Nến Hộp 15 nến [{box_low:,.2f} - {box_high:,.2f}]" if in_sideway_box else (f"Xoắn dây {whipsaw_cnt} lần" if whipsaw_cnt >= 2 else "Thoát vùng nến (Trend rõ)")
+    else:
+        is_sideway = (whipsaw_cnt >= 2) or (tf_label == 'H4' and adx14 < 18.0)
+        sideway_reason = f"ADX={adx14} < 18 (Động lượng yếu)" if adx14 < 18.0 else (f"Xoắn dây {whipsaw_cnt} lần" if whipsaw_cnt >= 2 else f"Trend khỏe (ADX={adx14})")
+
+    cross_up = (c2_15 <= c2_90) and (c1_15 > c1_90) and slope90_up and (closes[-2] > c1_15)
+    cross_dn = (c2_15 >= c2_90) and (c1_15 < c1_90) and slope90_dn and (closes[-2] < c1_15)
+
+    is_setup = False
+    signal = None
+    if (cross_up or cross_dn) and not is_sideway:
+        if cross_up and (asset != 'GOLD' or closes[-2] > box_high * 0.999):
+            is_setup = True
+            signal = 'LONG'
+        elif cross_dn and (asset != 'GOLD' or closes[-2] < box_low * 1.001):
+            is_setup = True
+            signal = 'SHORT'
+
+    curr_p = closes[-1]
+    ref_dir = signal if signal else ('LONG' if c1_15 > c1_90 else 'SHORT')
+    if ref_dir == 'LONG':
+        swing_low = min(lows[-14:-1])
+        sl = round(max(min(swing_low, curr_p - 1.5 * atr14), curr_p - 3.5 * atr14), dec)
+        risk = abs(curr_p - sl)
+        tp1 = round(curr_p + risk * 1.5, dec)
+    else:
+        swing_high = max(highs[-14:-1])
+        sl = round(min(max(swing_high, curr_p + 1.5 * atr14), curr_p + 3.5 * atr14), dec)
+        risk = abs(sl - curr_p)
+        tp1 = round(curr_p - risk * 1.5, dec)
+
+    return {
+        'is_setup': is_setup,
+        'signal': signal,
+        'ref_dir': ref_dir,
+        'curr_p': round(curr_p, dec),
+        'sl': sl,
+        'tp1': tp1,
+        'risk': round(risk, dec),
+        'mma15': round(c1_15, dec),
+        'mma90': round(c1_90, dec),
+        'trend_txt': "🟢 TĂNG (MMA15 > MMA90)" if c1_15 > c1_90 else "🔴 GIẢM (MMA15 < MMA90)",
+        'is_sideway': is_sideway,
+        'sideway_reason': sideway_reason,
+        'adx': adx14,
+        'box_low': round(box_low, dec),
+        'box_high': round(box_high, dec),
+        'bull': (c1_15 > c1_90)
+    }
+
 def analyze_madrid_ribbon_plan(asset):
     """
-    Phân tích chiến lược H4 / D1 Madrid Ribbon (EMA15 cắt EMA90):
-    - Đồng pha D1: Kiểm tra MMA15 vs MMA90 trên D1 để lọc xu hướng chính.
-    - Tín hiệu Swing H4: Khi nến H4 vừa đóng có EMA15 cắt EMA90 cùng hướng D1 + độ dốc MMA90 ủng hộ.
-    - Quản lý lệnh Swing: Giữ nguyên vị thế gồng dài; khi chạm +1.5R dời SL về Entry (Free-Risk), mục tiêu TP 3.0R - 4.0R hoặc cắt ngược MMA15/90.
+    Phân tích 2 luồng ĐỘC LẬP H4 và D1 Madrid Ribbon (EMA15 x EMA90) kèm bộ lọc nhận biết Sideway vùng nến.
     """
     try:
         dec = 2 if asset in ['GOLD', 'ETH'] else 1
@@ -5810,126 +5926,62 @@ def analyze_madrid_ribbon_plan(asset):
             k_h4 = get_binance_klines('BTCUSDT', '4h', 300)
             k_d1 = get_binance_klines('BTCUSDT', '1d', 300)
 
-        if not k_h4 or len(k_h4) < 96 or not k_d1 or len(k_d1) < 95:
+        if not k_h4 or len(k_h4) < 96 or not k_d1 or len(k_d1) < 96:
             return None
 
-        # Đảo ngược về thứ tự thời gian cũ -> mới để tính EMA chuẩn
-        h4 = list(reversed(k_h4))
-        d1 = list(reversed(k_d1))
+        h4_info = _eval_madrid_tf(list(reversed(k_h4)), dec, asset, 'H4')
+        d1_info = _eval_madrid_tf(list(reversed(k_d1)), dec, asset, 'D1')
 
-        h4_closes = [float(x[4]) for x in h4]
-        h4_highs = [float(x[2]) for x in h4]
-        h4_lows = [float(x[3]) for x in h4]
-        d1_closes = [float(x[4]) for x in d1]
-
-        ema15_h4 = _calc_ema_series(h4_closes, 15)
-        ema90_h4 = _calc_ema_series(h4_closes, 90)
-        ema15_d1 = _calc_ema_series(d1_closes, 15)
-        ema90_d1 = _calc_ema_series(d1_closes, 90)
-
-        # ATR14 H4
-        trs = []
-        for idx in range(1, len(h4)):
-            tr = max(
-                h4_highs[idx] - h4_lows[idx],
-                abs(h4_highs[idx] - h4_closes[idx - 1]),
-                abs(h4_lows[idx] - h4_closes[idx - 1])
-            )
-            trs.append(tr)
-        atr14 = sum(trs[-15:-1]) / 14.0 if len(trs) >= 15 else (h4_closes[-1] * 0.01)
-
-        # Kiểm tra nến H4 vừa đóng (index -2, vì -1 đang chạy)
-        c1_15, c1_90 = ema15_h4[-2], ema90_h4[-2]
-        c2_15, c2_90 = ema15_h4[-3], ema90_h4[-3]
-        slope90_up = ema90_h4[-2] > ema90_h4[-6]
-        slope90_dn = ema90_h4[-2] < ema90_h4[-6]
-
-        d1_bull = ema15_d1[-2] > ema90_d1[-2]
-        d1_trend_txt = "🟢 TĂNG (MMA15 > MMA90)" if d1_bull else "🔴 GIẢM (MMA15 < MMA90)"
-        h4_trend_txt = "🟢 TĂNG (MMA15 > MMA90)" if c1_15 > c1_90 else "🔴 GIẢM (MMA15 < MMA90)"
-
-        cross_up = (c2_15 <= c2_90) and (c1_15 > c1_90) and slope90_up and (h4_closes[-2] > c1_15)
-        cross_dn = (c2_15 >= c2_90) and (c1_15 < c1_90) and slope90_dn and (h4_closes[-2] < c1_15)
-
-        curr_p = h4_closes[-1]
-        is_setup = False
-        signal = None
-        is_aligned_d1 = False
-
-        if cross_up and d1_bull:
-            is_setup = True
-            signal = 'LONG'
-            is_aligned_d1 = True
-        elif cross_dn and not d1_bull:
-            is_setup = True
-            signal = 'SHORT'
-            is_aligned_d1 = True
-
-        # Tính SL & TP khuyến nghị cho Swing (dời SL Entry ở +1.5R, gồng TP 3.0R - 4.0R)
-        ref_dir = signal if signal else ('LONG' if c1_15 > c1_90 else 'SHORT')
-        if ref_dir == 'LONG':
-            swing_low = min(h4_lows[-14:-1])
-            sl = round(max(min(swing_low, curr_p - 1.5 * atr14), curr_p - 3.5 * atr14), dec)
-            risk = abs(curr_p - sl)
-            tp1 = round(curr_p + risk * 1.5, dec)  # Mốc dời SL về Entry
-            tp2 = round(curr_p + risk * 3.0, dec)
-            tp3 = round(curr_p + risk * 4.0, dec)
-        else:
-            swing_high = max(h4_highs[-14:-1])
-            sl = round(min(max(swing_high, curr_p + 1.5 * atr14), curr_p + 3.5 * atr14), dec)
-            risk = abs(sl - curr_p)
-            tp1 = round(curr_p - risk * 1.5, dec)  # Mốc dời SL về Entry
-            tp2 = round(curr_p - risk * 3.0, dec)
-            tp3 = round(curr_p - risk * 4.0, dec)
-
+        h4_aligned_d1 = (h4_info['ref_dir'] == d1_info['ref_dir'])
         return {
-            'is_setup': is_setup,
-            'is_aligned_d1': is_aligned_d1,
             'asset': asset,
-            'signal': signal,
-            'ref_dir': ref_dir,
-            'curr_p': round(curr_p, dec),
-            'sl': sl,
-            'tp1': tp1,
-            'tp2': tp2,
-            'tp3': tp3,
-            'risk': round(risk, dec),
-            'h4_mma15': round(c1_15, dec),
-            'h4_mma90': round(c1_90, dec),
-            'd1_mma15': round(ema15_d1[-2], dec),
-            'd1_mma90': round(ema90_d1[-2], dec),
-            'd1_trend_txt': d1_trend_txt,
-            'h4_trend_txt': h4_trend_txt,
+            'curr_p': h4_info['curr_p'],
+            'h4': h4_info,
+            'd1': d1_info,
+            'h4_aligned_d1': h4_aligned_d1,
+            # Tương thích ngược
+            'is_setup': h4_info['is_setup'],
+            'signal': h4_info['signal'],
+            'ref_dir': h4_info['ref_dir'],
+            'sl': h4_info['sl'],
+            'tp1': h4_info['tp1'],
+            'risk': h4_info['risk'],
+            'h4_mma15': h4_info['mma15'],
+            'h4_mma90': h4_info['mma90'],
+            'd1_mma15': d1_info['mma15'],
+            'd1_mma90': d1_info['mma90'],
+            'd1_trend_txt': d1_info['trend_txt'],
+            'h4_trend_txt': h4_info['trend_txt']
         }
     except Exception as e:
         print(f"Lỗi analyze_madrid_ribbon_plan({asset}): {e}")
         return None
 
 def handle_madrid_ribbon(chat_id=None):
-    """Hiển thị trạng thái chỉ báo H4/D1 Madrid Ribbon (MMA15 & MMA90) cho Vàng, BTC và ETH."""
+    """Hiển thị trạng thái 2 luồng ĐỘC LẬP H4 & D1 Madrid Ribbon kèm cảnh báo Vùng Nến Sideway."""
     try:
         g = analyze_madrid_ribbon_plan('GOLD')
         b = analyze_madrid_ribbon_plan('BTC')
         e = analyze_madrid_ribbon_plan('ETH')
-        msg = "🎀 <b>[MADRID RIBBON H4 / D1 (MMA15 & MMA90) - SWING KHÔNG GIỚI HẠN TP]</b> 🎀\n━━━━━━━━━━━━━━━━━━\n"
-        for name, p, dec, be_note in [
-            ("🥇 VÀNG (XAUUSD)", g, 2, f"Dời SL Entry (+1.5R): <code>${g['tp1']:,.2f}</code>" if g else ""),
-            ("👑 BITCOIN (BTCUSDT)", b, 1, "Giữ SL gốc (Không dời BE sớm tránh quét râu)"),
-            ("💎 ETHEREUM (ETHUSDT)", e, 2, "Giữ SL gốc (Không dời BE sớm tránh quét râu)")
-        ]:
+        msg = "🎀 <b>[MADRID RIBBON H4 & D1 ĐỘC LẬP - CHỐNG SIDEWAY]</b> 🎀\n━━━━━━━━━━━━━━━━━━\n"
+        for name, p, dec in [("🥇 VÀNG (XAUUSD)", g, 2), ("👑 BITCOIN (BTCUSDT)", b, 1), ("💎 ETHEREUM (ETHUSDT)", e, 2)]:
             if not p:
                 msg += f"{name}: ⚠️ Chưa lấy được dữ liệu H4/D1.\n\n"
                 continue
-            status_txt = f"🔥 <b>VỪA CẮT ĐỒNG PHA D1 ({'🟢 BUY SWING' if p['signal']=='LONG' else '🔴 SHORT SWING'})!</b>" if p['is_setup'] else f"⏳ Đang chờ điểm cắt đồng pha D1 (Hiện tại nghiêng: {'🟢 LONG' if p['ref_dir']=='LONG' else '🔴 SHORT'})"
+            h4, d1 = p['h4'], p['d1']
+            sw_badge = f"⚠️ <b>SIDEWAY</b> ({h4['sideway_reason']})" if h4['is_sideway'] else f"✅ <b>CÓ XU HƯỚNG</b> ({h4['sideway_reason']})"
+            align_txt = "✅ Đồng pha D1" if p['h4_aligned_d1'] else "⚠️ Ngược pha D1"
+            h4_st = f"🔥 <b>CẮT MỚI ({h4['signal']})!</b>" if h4['is_setup'] else f"Nghiêng {h4['ref_dir']}"
+            d1_st = f"🔥 <b>CẮT MỚI ({d1['signal']})!</b>" if d1['is_setup'] else f"Nghiêng {d1['ref_dir']}"
             msg += (
-                f"<b>{name}</b> | Giá: <code>${p['curr_p']:,.{dec}f}</code>\n"
-                f"• 📅 <b>Xu hướng D1:</b> {p['d1_trend_txt']} (<code>{p['d1_mma15']:,.{dec}f}</code> / <code>{p['d1_mma90']:,.{dec}f}</code>)\n"
-                f"• ⏱️ <b>Xu hướng H4:</b> {p['h4_trend_txt']} (<code>{p['h4_mma15']:,.{dec}f}</code> / <code>{p['h4_mma90']:,.{dec}f}</code>)\n"
-                f"• 🎯 <b>Trạng thái:</b> {status_txt}\n"
-                f"• 🛡️ SL Swing: <code>${p['sl']:,.{dec}f}</code> | {be_note}\n"
-                f"• 🚀 TP: <b>Không giới hạn (Gồng tới khi H4 MMA15 cắt ngược MMA90)</b>\n\n"
+                f"<b>{name}</b> | Giá: <code>${p['curr_p']:,.{dec}f}</code> ({align_txt})\n"
+                f"• ⏱️ <b>Luồng H4:</b> {h4['trend_txt']} | <b>{h4_st}</b>\n"
+                f"  ↳ Trạng thái nến H4: {sw_badge}\n"
+                f"  ↳ SL H4: <code>${h4['sl']:,.{dec}f}</code> | TP: <i>Gồng cắt ngược H4</i>\n"
+                f"• 📅 <b>Luồng D1:</b> {d1['trend_txt']} | <b>{d1_st}</b>\n"
+                f"  ↳ SL D1: <code>${d1['sl']:,.{dec}f}</code> | TP: <i>Gồng cắt ngược D1</i>\n\n"
             )
-        msg += "💡 <i>Chiến thuật gồng siêu sóng: Không chốt cứng TP! Vàng đạt +1.5R dời SL về Entry; BTC/ETH giữ SL gốc và chỉ chốt hết khi H4 MMA15 cắt ngược MMA90!</i>"
+        msg += "💡 <i>2 luồng H4 và D1 chạy ĐỘC LẬP: Vàng lọc Vùng Nến Hộp 15 nến; Crypto lọc ADX>=18 & chống xoắn dây để né Sideway!</i>"
         send_telegram(msg, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
     except Exception as ex:
         send_telegram(f"⚠️ Lỗi kiểm tra Madrid Ribbon: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
@@ -6613,38 +6665,65 @@ def auto_diamond_alert_worker():
                             send_telegram(msg_mom)
                             LAST_ALERT_TIME[f'{m_asset}_MOMENTUM'] = now
 
-            # 12. QUÉT TỰ ĐỘNG H4 / D1 MADRID RIBBON SWING (CHỈ BÁO TÍN HIỆU TELEGRAM - GỒNG SIÊU SÓNG KHÔNG GIỚI HẠN TP)
+            # 12. QUÉT TỰ ĐỘNG 2 LUỒNG ĐỘC LẬP MADRID RIBBON: H4 & D1 (CHỐNG SIDEWAY - GỒNG KHÔNG GIỚI HẠN TP)
             for mr_asset, mr_sym, mr_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1), ('ETH', 'ETHUSDT', 2)]:
-                has_active_mr = any(t.get('symbol') == mr_sym and t.get('system') == 'MADRID_SWING' for t in active_trades)
-                if not has_active_mr and (now - LAST_ALERT_TIME.get(f'{mr_asset}_MADRID', 0) > 14400):
-                    mr_plan = analyze_madrid_ribbon_plan(mr_asset)
-                    if mr_plan and mr_plan.get('is_setup'):
-                        mr_name = "🥇 VÀNG (XAUUSD)" if mr_asset == 'GOLD' else ("💎 ETHEREUM (ETHUSDT)" if mr_asset == 'ETH' else "👑 BITCOIN (BTCUSDT)")
-                        mr_sgn = "🟢 BUY SWING" if mr_plan['signal'] == 'LONG' else "🔴 SHORT SWING"
-                        sl_rule = f"• 🔒 <b>Dời SL về Entry (+1.5R):</b> <code>${mr_plan['tp1']:,.{mr_dec}f}</code>\n" if mr_asset == 'GOLD' else "• 🛡️ <b>Quy tắc Crypto:</b> Giữ SL gốc (Không dời BE sớm tránh quét râu)\n"
-                        msg_mr = (
-                            f"🎀 <b>[TÍN HIỆU SWING H4/D1: MADRID RIBBON (MMA15 x MMA90) - {mr_name}]</b> 🎀\n"
-                            f"━━━━━━━━━━━━━━━━━━\n"
-                            f"📅 <b>Đồng pha D1:</b> {mr_plan['d1_trend_txt']}\n"
-                            f"⏱️ <b>Tín hiệu H4:</b> MMA15 vừa cắt MMA90 ({mr_plan['h4_mma15']:,.{mr_dec}f} / {mr_plan['h4_mma90']:,.{mr_dec}f})\n"
-                            f"━━━━━━━━━━━━━━━━━━\n"
-                            f"🚀 <b>KHUYẾN NGHỊ: {mr_sgn}</b>\n"
-                            f"• 👉 <b>Entry:</b> <code>${mr_plan['curr_p']:,.{mr_dec}f}</code>\n"
-                            f"• 🛡️ <b>SL Swing:</b> <code>${mr_plan['sl']:,.{mr_dec}f}</code> (~{mr_plan['risk']:,.{mr_dec}f})\n"
-                            f"{sl_rule}"
-                            f"• 🎯 <b>TP Mục Tiêu:</b> <b>KHÔNG GIỚI HẠN (Gồng tới khi H4 MMA15 cắt ngược MMA90!)</b>\n"
-                            f"━━━━━━━━━━━━━━━━━━\n"
-                            f"💡 <i>Bot sẽ tự động báo khi sóng đạt các mốc +3R, +5R, +10R, +20R... và báo chốt toàn bộ khi MMA15 cắt ngược MMA90!</i>"
-                        )
-                        send_telegram(msg_mr)
-                        LAST_ALERT_TIME[f'{mr_asset}_MADRID'] = now
-                        record_new_vip_trade(
-                            asset=mr_asset, symbol=mr_sym, signal=mr_plan['signal'],
-                            entry_price=mr_plan['curr_p'], entry_stop=mr_plan['curr_p'],
-                            sl=mr_plan['sl'], tp1=mr_plan['tp1'], tp2=mr_plan['tp2'],
-                            sl_dist=mr_plan['risk'],
-                            current_price=mr_plan['curr_p'], system='MADRID_SWING'
-                        )
+                mr_plan = analyze_madrid_ribbon_plan(mr_asset)
+                if not mr_plan:
+                    continue
+                mr_name = "🥇 VÀNG (XAUUSD)" if mr_asset == 'GOLD' else ("💎 ETHEREUM (ETHUSDT)" if mr_asset == 'ETH' else "👑 BITCOIN (BTCUSDT)")
+
+                # Luồng 1: H4 Độc Lập
+                has_active_h4 = any(t.get('symbol') == mr_sym and t.get('system') in ['MADRID_H4', 'MADRID_SWING'] for t in active_trades)
+                h4_p = mr_plan['h4']
+                if not has_active_h4 and h4_p['is_setup'] and (now - LAST_ALERT_TIME.get(f'{mr_asset}_MADRID_H4', 0) > 14400):
+                    align_lbl = "✅ ĐỒNG PHA D1" if mr_plan['h4_aligned_d1'] else "⚠️ NGƯỢC PHA D1 (Đánh Swing ngắn hơn)"
+                    mr_sgn = "🟢 BUY SWING H4" if h4_p['signal'] == 'LONG' else "🔴 SHORT SWING H4"
+                    sl_rule = f"• 🔒 <b>Dời SL về Entry (+1.5R):</b> <code>${h4_p['tp1']:,.{mr_dec}f}</code>\n" if mr_asset == 'GOLD' else "• 🛡️ <b>Quy tắc Crypto:</b> Giữ SL gốc (Không dời BE sớm tránh quét râu)\n"
+                    msg_h4 = (
+                        f"🎀 <b>[TÍN HIỆU SWING H4 ĐỘC LẬP: MADRID RIBBON - {mr_name}]</b> 🎀\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🧭 <b>Bối cảnh D1:</b> {align_lbl}\n"
+                        f"🛡️ <b>Bộ lọc Sideway:</b> ✅ {h4_p['sideway_reason']}\n"
+                        f"⏱️ <b>Tín hiệu H4:</b> MMA15 cắt MMA90 ({h4_p['mma15']:,.{mr_dec}f} / {h4_p['mma90']:,.{mr_dec}f})\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🚀 <b>KHUYẾN NGHỊ: {mr_sgn}</b>\n"
+                        f"• 👉 <b>Entry:</b> <code>${h4_p['curr_p']:,.{mr_dec}f}</code>\n"
+                        f"• 🛡️ <b>SL Swing H4:</b> <code>${h4_p['sl']:,.{mr_dec}f}</code> (~{h4_p['risk']:,.{mr_dec}f})\n"
+                        f"{sl_rule}"
+                        f"• 🎯 <b>TP Mục Tiêu:</b> <b>KHÔNG GIỚI HẠN (Gồng tới khi H4 MMA15 cắt ngược MMA90!)</b>"
+                    )
+                    send_telegram(msg_h4)
+                    LAST_ALERT_TIME[f'{mr_asset}_MADRID_H4'] = now
+                    record_new_vip_trade(
+                        asset=mr_asset, symbol=mr_sym, signal=h4_p['signal'],
+                        entry_price=h4_p['curr_p'], entry_stop=h4_p['curr_p'],
+                        sl=h4_p['sl'], tp1=h4_p['tp1'], tp2=h4_p['tp1'],
+                        sl_dist=h4_p['risk'], current_price=h4_p['curr_p'], system='MADRID_H4'
+                    )
+
+                # Luồng 2: D1 Độc Lập (Siêu dài hạn)
+                has_active_d1 = any(t.get('symbol') == mr_sym and t.get('system') == 'MADRID_D1' for t in active_trades)
+                d1_p = mr_plan['d1']
+                if not has_active_d1 and d1_p['is_setup'] and (now - LAST_ALERT_TIME.get(f'{mr_asset}_MADRID_D1', 0) > 43200):
+                    mr_sgn_d1 = "🟢 BUY SWING D1" if d1_p['signal'] == 'LONG' else "🔴 SHORT SWING D1"
+                    msg_d1 = (
+                        f"📅 <b>[TÍN HIỆU SIÊU SÓNG D1 ĐỘC LẬP: MADRID RIBBON - {mr_name}]</b> 📅\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🔥 <b>Tín hiệu D1:</b> MMA15 cắt MMA90 trên khung Ngày ({d1_p['mma15']:,.{mr_dec}f} / {d1_p['mma90']:,.{mr_dec}f})\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🚀 <b>KHUYẾN NGHỊ: {mr_sgn_d1}</b>\n"
+                        f"• 👉 <b>Entry:</b> <code>${d1_p['curr_p']:,.{mr_dec}f}</code>\n"
+                        f"• 🛡️ <b>SL Swing D1:</b> <code>${d1_p['sl']:,.{mr_dec}f}</code> (~{d1_p['risk']:,.{mr_dec}f})\n"
+                        f"• 🎯 <b>TP Mục Tiêu:</b> <b>SIÊU SÓNG DÀI HẠN (Gồng tới khi D1 MMA15 cắt ngược MMA90!)</b>"
+                    )
+                    send_telegram(msg_d1)
+                    LAST_ALERT_TIME[f'{mr_asset}_MADRID_D1'] = now
+                    record_new_vip_trade(
+                        asset=mr_asset, symbol=mr_sym, signal=d1_p['signal'],
+                        entry_price=d1_p['curr_p'], entry_stop=d1_p['curr_p'],
+                        sl=d1_p['sl'], tp1=d1_p['tp1'], tp2=d1_p['tp1'],
+                        sl_dist=d1_p['risk'], current_price=d1_p['curr_p'], system='MADRID_D1'
+                    )
 
 
         except Exception as e:
