@@ -438,6 +438,12 @@ def run_bridge():
                     if item_id in executed_order_ids:
                         continue
 
+                    # Bỏ qua lệnh quá cũ (> 15 phút) để tránh vào lại giá lỗi thời
+                    if item.get('timestamp') and (now - float(item.get('timestamp')) > 900):
+                        print(f"⏭️ [Bridge] Bỏ qua lệnh quá hạn (>15p): {item_id}")
+                        executed_order_ids.add(item_id)
+                        continue
+
                     if action == 'OPEN_ORDER':
                         asset = item.get('asset')
                         signal = item.get('signal')
@@ -449,8 +455,10 @@ def run_bridge():
                         sys_name_q = item.get('system', '')
 
                         # Cho phép cả hệ thống M5 (M5_SCALP, MOMENTUM_M5) và Madrid Ribbon Swing (MADRID_H4, MADRID_D1) tự động vào MT5
-                        if sys_name_q and sys_name_q not in ['M5_SCALP', 'MOMENTUM_M5', 'MADRID_H4', 'MADRID_D1']:
-                            print(f"ℹ️ [Bridge] Bỏ qua {item_id} ({sys_name_q}) vì không nằm trong danh sách tự trade MT5!")
+                        allowed_sys = {'M5_SCALP', 'MOMENTUM_M5', 'MADRID_H4', 'MADRID_D1'}
+                        is_legacy_comment = any(tag in str(comment).upper() for tag in ['H1_MANU', 'FIBO', 'THUAN_TRAN'])
+                        if (sys_name_q and sys_name_q not in allowed_sys) or is_legacy_comment:
+                            print(f"ℹ️ [Bridge] Bỏ qua {item_id} ({sys_name_q or comment}) vì không nằm trong danh sách tự trade MT5!")
                             executed_order_ids.add(item_id)
                             continue
 
@@ -523,8 +531,8 @@ def run_bridge():
                                     break
                             redis_set_json('coinradar:vip_active_trades', active_trades)
                         else:
-                            print(f"❌ Đặt lệnh thất bại: {res}")
-                            remaining_queue.append(item)
+                            print(f"❌ Đặt lệnh thất bại (bỏ qua, không thử lại): {res}")
+                            executed_order_ids.add(item_id)
 
                     elif action == 'MODIFY_SL':
                         ticket = item.get('ticket')
