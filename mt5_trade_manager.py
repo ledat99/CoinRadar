@@ -16,7 +16,7 @@ MT5_PASSWORD = os.getenv("EXNESS_MT5_PASSWORD", "#Nguyenlam99")
 MT5_SERVER = os.getenv("EXNESS_MT5_SERVER", "Exness-MT5Trial14")
 
 # Cấu hình Rủi ro (Risk)
-RISK_PERCENT = float(os.getenv("MT5_RISK_PERCENT", 5.0)) # 5.0% vốn mỗi lệnh
+RISK_PERCENT = float(os.getenv("MT5_RISK_PERCENT", 2.5)) # 2.5% vốn mỗi lệnh
 MAX_RISK_USD = float(os.getenv("MT5_MAX_RISK_USD", 500.0)) # Trần rủi ro tối đa nếu có biến động
 ENABLE_MT5_AUTOTRADE = os.getenv("ENABLE_MT5_AUTOTRADE", "true").lower() in ["true", "1", "yes"]
 
