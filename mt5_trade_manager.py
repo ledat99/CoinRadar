@@ -128,7 +128,8 @@ def calculate_lot_size(asset, entry_price, sl_price, risk_percent=RISK_PERCENT):
     balance = acc.balance
     risk_usd = balance * (risk_percent / 100.0)
     if MAX_RISK_USD > 0:
-        risk_usd = min(risk_usd, MAX_RISK_USD)
+        cap_mult = max(1.0, risk_percent / RISK_PERCENT) if RISK_PERCENT > 0 else 1.0
+        risk_usd = min(risk_usd, MAX_RISK_USD * cap_mult)
 
     sl_distance = abs(entry_price - sl_price)
     if sl_distance <= 0:
@@ -166,10 +167,11 @@ def calculate_lot_size(asset, entry_price, sl_price, risk_percent=RISK_PERCENT):
     print(f"[MT5 LOT CALC] Asset={asset} | Balance=${balance:,.2f} | Risk={risk_percent}% (${risk_usd:.2f}) | SL Dist={sl_distance:.2f} -> Lot={calculated_lot}")
     return calculated_lot
 
-def send_mt5_order(asset, signal_type, entry_p, sl_p, tp_p, is_limit=False, comment="CoinRadar"):
+def send_mt5_order(asset, signal_type, entry_p, sl_p, tp_p, is_limit=False, comment="CoinRadar", risk_multiplier=1.0):
     """
     Gửi lệnh sang MT5 (Market Order hoặc Pending Limit Order).
     signal_type: 'BUY' / 'LONG' hoặc 'SELL' / 'SHORT'
+    risk_multiplier: Hệ số nhân khối lượng động (0.5 khi thua 3 lệnh liên tiếp, 2.0 khi thắng 3 lệnh liên tiếp).
     """
     if not ENABLE_MT5_AUTOTRADE:
         print("[MT5] Chế độ AutoTrade đang TẮT. Bỏ qua đặt lệnh.")
@@ -187,7 +189,8 @@ def send_mt5_order(asset, signal_type, entry_p, sl_p, tp_p, is_limit=False, comm
     if not s_info:
         return None
 
-    lot = calculate_lot_size(asset, entry_p, sl_p)
+    effective_risk = round(RISK_PERCENT * float(risk_multiplier), 4)
+    lot = calculate_lot_size(asset, entry_p, sl_p, risk_percent=effective_risk)
     digits = s_info.digits
     
     is_buy = signal_type.upper() in ['BUY', 'LONG']

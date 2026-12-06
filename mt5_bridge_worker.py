@@ -69,6 +69,49 @@ def send_telegram(text):
     except Exception as e:
         print(f"[Telegram Send Error]: {e}")
 
+def get_exness_dynamic_risk_multiplier(history):
+    """
+    Quản lý vốn động theo chuỗi thắng/thua trên Exness MT5:
+    - Thắng >= 3 kèo Exness liên tiếp -> Nhân đôi Volume (2.0x = 2.0% Risk).
+    - Thua >= 3 kèo Exness liên tiếp -> Giảm một nửa Volume (0.5x = 0.5% Risk).
+    - Bình thường -> 1.0x (1.0% Risk).
+    """
+    exness_closed = [
+        t for t in (history or [])
+        if t.get('mt5_ticket') and t.get('status') not in ['CANCELLED_MISSED', 'CANCELLED_INVALID']
+    ]
+    if not exness_closed:
+        return 1.0, 0, 0
+
+    win_streak = 0
+    loss_streak = 0
+    for t in reversed(exness_closed):
+        usd = t.get('profit_usd')
+        pts = t.get('profit', 0)
+        val = usd if usd is not None else pts
+        status = t.get('status', '')
+
+        is_win = (val > 0.5) or (status in ['CLOSED_TP2', 'CLOSED_RUNNER', 'CLOSED_CISD_EARLY', 'CLOSED_LOCK_PROFIT'] and val >= 0)
+        is_loss = (val < -0.5) or (status == 'CLOSED_SL' and val < 0)
+
+        if is_win:
+            if loss_streak > 0:
+                break
+            win_streak += 1
+        elif is_loss:
+            if win_streak > 0:
+                break
+            loss_streak += 1
+        else:
+            # Hoà vốn thực sự (~0 USD) -> không tính vào chuỗi thua nhưng dừng đếm chuỗi
+            break
+
+    if win_streak >= 3:
+        return 2.0, win_streak, 0
+    if loss_streak >= 3:
+        return 0.5, 0, loss_streak
+    return 1.0, win_streak, loss_streak
+
 def sync_closed_mt5_trades():
     """
     Giám sát các lệnh đang chạy có mt5_ticket.
@@ -406,7 +449,9 @@ def run_bridge():
                         if has_unsafe_opposite:
                             continue
 
-                        print(f"⚡ ĐANG ĐẶT LỆNH THẬT LÊN EXNESS: {asset} {signal} @ {entry_p} | SL: {sl_p} | TP: {tp_p}")
+                        history_now = redis_get_json('coinradar:vip_trade_history', []) or []
+                        risk_mult, w_strk, l_strk = get_exness_dynamic_risk_multiplier(history_now)
+                        print(f"⚡ ĐANG ĐẶT LỆNH THẬT LÊN EXNESS: {asset} {signal} @ {entry_p} | SL: {sl_p} | TP: {tp_p} | RiskMult: {risk_mult}x (WinStreak={w_strk}, LossStreak={l_strk})")
                         res = mgr.send_mt5_order(
                             asset=asset,
                             signal_type=signal,
@@ -414,7 +459,8 @@ def run_bridge():
                             sl_p=sl_p,
                             tp_p=tp_p,
                             is_limit=is_limit,
-                            comment=comment
+                            comment=comment,
+                            risk_multiplier=risk_mult
                         )
 
                         if res and res.get('success'):

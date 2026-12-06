@@ -288,6 +288,50 @@ def push_mt5_action(action, **kwargs):
     except Exception as e:
         print(f"Lỗi đẩy queue MT5: {e}")
 
+def get_exness_dynamic_risk_multiplier(history=None):
+    """
+    Quản lý vốn động theo chuỗi thắng/thua trên Exness MT5:
+    - Thắng >= 3 kèo Exness liên tiếp -> Nhân đôi Volume (2.0x = 2.0% Risk).
+    - Thua >= 3 kèo Exness liên tiếp -> Giảm một nửa Volume (0.5x = 0.5% Risk).
+    - Bình thường -> 1.0x (1.0% Risk).
+    """
+    if history is None:
+        history = load_vip_history()
+    exness_closed = [
+        t for t in (history or [])
+        if t.get('mt5_ticket') and t.get('status') not in ['CANCELLED_MISSED', 'CANCELLED_INVALID']
+    ]
+    if not exness_closed:
+        return 1.0, 0, 0
+
+    win_streak = 0
+    loss_streak = 0
+    for t in reversed(exness_closed):
+        usd = t.get('profit_usd')
+        pts = t.get('profit', 0)
+        val = usd if usd is not None else pts
+        status = t.get('status', '')
+
+        is_win = (val > 0.5) or (status in ['CLOSED_TP2', 'CLOSED_RUNNER', 'CLOSED_CISD_EARLY', 'CLOSED_LOCK_PROFIT'] and val >= 0)
+        is_loss = (val < -0.5) or (status == 'CLOSED_SL' and val < 0)
+
+        if is_win:
+            if loss_streak > 0:
+                break
+            win_streak += 1
+        elif is_loss:
+            if win_streak > 0:
+                break
+            loss_streak += 1
+        else:
+            break
+
+    if win_streak >= 3:
+        return 2.0, win_streak, 0
+    if loss_streak >= 3:
+        return 0.5, 0, loss_streak
+    return 1.0, win_streak, loss_streak
+
 def is_gold_trading_allowed():
     """
     Kiểm tra giờ giao dịch Vàng (XAUUSD) trên Exness theo giờ Việt Nam (UTC+7):
@@ -411,6 +455,7 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
     if system in MT5_AUTO_SYSTEMS:
         if mt5_mgr:
             try:
+                risk_mult, _, _ = get_exness_dynamic_risk_multiplier()
                 mt5_res = mt5_mgr.send_mt5_order(
                     asset=asset,
                     signal_type=signal,
@@ -418,7 +463,8 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
                     sl_p=sl,
                     tp_p=tp2,
                     is_limit=(not is_filled),
-                    comment=f"{system[:10]}_{signal[:4]}"
+                    comment=f"{system[:10]}_{signal[:4]}",
+                    risk_multiplier=risk_mult
                 )
                 if mt5_res and mt5_res.get('success'):
                     new_t['mt5_ticket'] = mt5_res.get('order')
@@ -1318,6 +1364,16 @@ def handle_account_status(chat_id=None):
         pnl_f_sign = "+" if total_float_usd >= 0 else ""
         pnl_f_emoji = "🟢" if total_float_usd >= 0 else "🔴"
 
+        risk_mult, w_strk, l_strk = get_exness_dynamic_risk_multiplier()
+        eff_risk_pct = 1.0 * risk_mult
+        eff_risk_usd = round(base_balance * (eff_risk_pct / 100.0), 1)
+        if risk_mult == 2.0:
+            risk_mode_txt = f"🔥 <b>TĂNG TỐC x2</b> ({eff_risk_pct:.1f}% ~ ${eff_risk_usd:.1f} | Chuỗi {w_strk} Thắng liên tiếp)"
+        elif risk_mult == 0.5:
+            risk_mode_txt = f"🛡️ <b>PHÒNG THỦ 0.5x</b> ({eff_risk_pct:.1f}% ~ ${eff_risk_usd:.1f} | Chuỗi {l_strk} Thua liên tiếp)"
+        else:
+            risk_mode_txt = f"⚖️ <b>Chuẩn 1.0% Vốn</b> (${eff_risk_usd:.1f} USD / Lệnh)"
+
         msg = f"""💼 <b>[BÁO CÁO TÀI SẢN & TRẠNG THÁI TÀI KHOẢN EXNESS]</b> 💼
 ━━━━━━━━━━━━━━━━━━
 ⏱️ <i>Cập nhật: {now_dt.strftime('%H:%M:%S %d/%m/%Y')}</i>
@@ -1327,7 +1383,7 @@ def handle_account_status(chat_id=None):
 💰 <b>Số Dư Gốc (Balance):</b> <code>${base_balance:,.2f} {base_currency}</code>
 💎 <b>TỔNG TÀI SẢN THỰC TẾ (EQUITY):</b> <b>${actual_equity:,.2f} {base_currency}</b>
 {pnl_f_emoji} <b>LÃI / LỖ TẠM TÍNH (FLOATING PnL):</b> <b>{pnl_f_sign}${total_float_usd:,.2f} {base_currency}</b>
-🛡️ <b>Mức Quản Lý Vốn:</b> <b>1.0% Vốn (${CONFIG['RISK_PER_TRADE_USD']:.1f} USD / Lệnh)</b>
+🛡️ <b>Quản Lý Vốn Động:</b> {risk_mode_txt}
 ━━━━━━━━━━━━━━━━━━"""
 
         # 1. CHI TIẾT CÁC LỆNH ĐANG CHẠY TRỰC TIẾP TRÊN SÀN EXNESS MT5
