@@ -16,17 +16,20 @@ MT5_PASSWORD = os.getenv("EXNESS_MT5_PASSWORD", "#Nguyenlam99")
 MT5_SERVER = os.getenv("EXNESS_MT5_SERVER", "Exness-MT5Trial14")
 
 # Cấu hình Rủi ro (Risk)
-RISK_PERCENT = float(os.getenv("MT5_RISK_PERCENT", 1.0)) # 1.0% vốn mỗi lệnh
-MAX_RISK_USD = float(os.getenv("MT5_MAX_RISK_USD", 50.0)) # Trần rủi ro tối đa nếu có biến động
+RISK_PERCENT = float(os.getenv("MT5_RISK_PERCENT", 5.0)) # 5.0% vốn mỗi lệnh
+MAX_RISK_USD = float(os.getenv("MT5_MAX_RISK_USD", 500.0)) # Trần rủi ro tối đa nếu có biến động
 ENABLE_MT5_AUTOTRADE = os.getenv("ENABLE_MT5_AUTOTRADE", "true").lower() in ["true", "1", "yes"]
 
 # Mapping symbol Exness Standard account (thường có hậu tố 'm')
 SYMBOL_MAP = {
     'GOLD': 'XAUUSDm',
     'BTC': 'BTCUSDm',
+    'ETH': 'ETHUSDm',
     'XAUUSD': 'XAUUSDm',
     'BTCUSD': 'BTCUSDm',
-    'BTCUSDT': 'BTCUSDm'
+    'BTCUSDT': 'BTCUSDm',
+    'ETHUSD': 'ETHUSDm',
+    'ETHUSDT': 'ETHUSDm'
 }
 
 def ensure_mt5_connected():

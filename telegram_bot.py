@@ -392,7 +392,7 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
     if acc_s and acc_s.get('positions'):
         for p in acc_s.get('positions', []):
             sym = p.get('symbol', '')
-            is_same_asset = ("XAU" in sym and asset == 'GOLD') or ("BTC" in sym and asset == 'BTC')
+            is_same_asset = ("XAU" in sym and asset == 'GOLD') or ("BTC" in sym and asset == 'BTC') or ("ETH" in sym and asset == 'ETH')
             if is_same_asset:
                 pos_dir = 'LONG' if 'BUY' in p.get('type', '') else 'SHORT'
                 if pos_dir == opposite_signal:
@@ -448,9 +448,9 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
     }
 
     # BẮN LỆNH THẬT LÊN EXNESS MT5
-    # Chỉ tự động vào lệnh Exness MT5 cho hệ thống M5 (M5_SCALP & MOMENTUM_M5)
-    # Các hệ thống H1/M30 khác vẫn báo Telegram để tham khảo nhưng KHÔNG tự mở lệnh trên MT5.
-    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5'}
+    # Cho phép hệ thống M5 (M5_SCALP, MOMENTUM_M5) và Madrid Ribbon Swing (MADRID_H4, MADRID_D1) tự động vào lệnh trên Exness MT5!
+    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5', 'MADRID_H4', 'MADRID_D1'}
+    mt5_tp = 0.0 if system in ['MADRID_H4', 'MADRID_D1', 'MADRID_SWING'] else tp2
     placed_direct = False
     if system in MT5_AUTO_SYSTEMS:
         if mt5_mgr:
@@ -461,7 +461,7 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
                     signal_type=signal,
                     entry_p=entry_price,
                     sl_p=sl,
-                    tp_p=tp2,
+                    tp_p=mt5_tp,
                     is_limit=(not is_filled),
                     comment=f"{system[:10]}_{signal[:4]}",
                     risk_multiplier=risk_mult
@@ -485,7 +485,7 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
                     'signal': signal,
                     'entry_p': entry_price,
                     'sl_p': sl,
-                    'tp_p': tp2,
+                    'tp_p': mt5_tp,
                     'is_limit': (not is_filled),
                     'comment': f"{system[:10]}_{signal[:4]}",
                     'timestamp': time.time()
@@ -631,10 +631,9 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
         tp2 = t['tp2']
 
         # Nếu lệnh đang được sàn Exness MT5 quản lý trực tiếp (có mt5_ticket):
-        # Mọi thao tác cắt lỗ (SL), chốt lời (TP) và tính tiền PnL USD thực tế
-        # sẽ được đồng bộ 100% từ deal khớp lệnh của sàn qua mt5_bridge_worker.
-        # Bot Cloud không tự ý can thiệp đóng lệnh bằng giá quét ước lượng.
-        if t.get('mt5_ticket'):
+        # - Với lệnh M5: Mọi SL/TP khớp trên sàn sẽ do mt5_bridge_worker đồng bộ 100%.
+        # - Với lệnh MADRID_H4 / MADRID_D1: Cho phép đi tiếp xuống bên dưới để kiểm tra tín hiệu cắt ngược MMA15/90 (đóng vị thế trên MT5) và báo cột mốc R!
+        if t.get('mt5_ticket') and sys_code not in ['MADRID_SWING', 'MADRID_H4', 'MADRID_D1']:
             remaining.append(t)
             continue
 
@@ -645,8 +644,8 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
             cur_r = ((curr_p - entry_p) / risk_pts) if signal == 'LONG' else ((entry_p - curr_p) / risk_pts)
             sl_hit = (curr_p <= sl) if signal == 'LONG' else (curr_p >= sl)
 
-            # 1. Kiểm tra chạm SL (hoặc BE đối với GOLD)
-            if sl_hit:
+            # 1. Kiểm tra chạm SL (Nếu có mt5_ticket thì bridge đã/sẽ đồng bộ deal thực tế từ sàn, chỉ tự đóng nếu lệnh không có ticket MT5)
+            if sl_hit and not t.get('mt5_ticket'):
                 t['close_price'] = sl
                 t['close_time'] = time_str
                 t['close_timestamp'] = time.time()
@@ -685,6 +684,13 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
             # 4. Kiểm tra thoát lệnh khi MMA15 cắt ngược MMA90 trên H4 hoặc D1
             is_exit, exit_reason = check_madrid_cross_exit(t['asset'], signal, tf=tf_code)
             if is_exit:
+                if t.get('mt5_ticket'):
+                    push_mt5_action('CLOSE_FULL', ticket=t['mt5_ticket'])
+                    if mt5_mgr:
+                        try:
+                            mt5_mgr.close_partial_or_full(t['mt5_ticket'])
+                        except Exception:
+                            pass
                 t['close_price'] = curr_p
                 t['close_time'] = time_str
                 t['close_timestamp'] = time.time()
@@ -1459,14 +1465,14 @@ def handle_account_status(chat_id=None):
         pnl_f_emoji = "🟢" if total_float_usd >= 0 else "🔴"
 
         risk_mult, w_strk, l_strk = get_exness_dynamic_risk_multiplier()
-        eff_risk_pct = 1.0 * risk_mult
+        eff_risk_pct = 5.0 * risk_mult
         eff_risk_usd = round(base_balance * (eff_risk_pct / 100.0), 1)
         if risk_mult == 2.0:
             risk_mode_txt = f"🔥 <b>TĂNG TỐC x2</b> ({eff_risk_pct:.1f}% ~ ${eff_risk_usd:.1f} | Chuỗi {w_strk} Thắng liên tiếp)"
         elif risk_mult == 0.5:
             risk_mode_txt = f"🛡️ <b>PHÒNG THỦ 0.5x</b> ({eff_risk_pct:.1f}% ~ ${eff_risk_usd:.1f} | Chuỗi {l_strk} Thua liên tiếp)"
         else:
-            risk_mode_txt = f"⚖️ <b>Chuẩn 1.0% Vốn</b> (${eff_risk_usd:.1f} USD / Lệnh)"
+            risk_mode_txt = f"⚖️ <b>Chuẩn 5.0% Vốn</b> (${eff_risk_usd:.1f} USD / Lệnh)"
 
         msg = f"""💼 <b>[BÁO CÁO TÀI SẢN & TRẠNG THÁI TÀI KHOẢN EXNESS]</b> 💼
 ━━━━━━━━━━━━━━━━━━

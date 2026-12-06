@@ -143,10 +143,31 @@ def sync_closed_mt5_trades():
             tp2 = t.get('tp2', 0.0)
             signal = t.get('signal', 'LONG')
             curr_price = p.price_current
-            sym_name = "Vàng (XAUUSDm)" if "XAU" in str(t.get('symbol', '')) else "Bitcoin (BTCUSDm)"
+            sym_name = "Vàng (XAUUSDm)" if "XAU" in str(t.get('symbol', '')) else ("Ethereum (ETHUSDm)" if "ETH" in str(t.get('symbol', '')) else "Bitcoin (BTCUSDm)")
             sys_name = t.get('system', '')
+            is_madrid = sys_name in ['MADRID_H4', 'MADRID_D1', 'MADRID_SWING']
 
-            # Kiểm tra TP1
+            # Với Madrid Swing: Không chốt 50%, giữ nguyên 100% gồng dài; chỉ dời SL Entry ở +1.5R (GOLD) hoặc +2.5R (BTC/ETH)
+            if is_madrid:
+                if not t.get('tp1_hit'):
+                    is_gold = "XAU" in str(t.get('symbol', ''))
+                    is_eth = "ETH" in str(t.get('symbol', ''))
+                    risk_pts = t.get('sl_dist') or abs(entry_p - t.get('orig_sl', entry_p)) or 1.0
+                    cur_r = ((curr_price - entry_p) / risk_pts) if signal == 'LONG' else ((entry_p - curr_price) / risk_pts)
+                    be_req = 1.5 if is_gold else 2.5
+                    if cur_r >= be_req:
+                        t['tp1_hit'] = True
+                        updated_active = True
+                        cushion = 0.3 if is_gold else (0.5 if is_eth else 10.0)
+                        be_sl = round(entry_p + cushion, 2) if signal == 'LONG' else round(entry_p - cushion, 2)
+                        print(f"🛡️ [Madrid Swing BE +{be_req}R] Ticket {ticket} -> Dời SL Entry: {be_sl}")
+                        mgr.modify_mt5_sl(ticket, new_sl=be_sl)
+                        t['sl'] = be_sl
+                        send_telegram(f"🛡️ <b>[MADRID SWING MT5: ĐẠT +{be_req}R - DỜI SL VỀ ENTRY]</b>\n• Tài sản: <b>{sym_name}</b>\n• Entry: <code>${entry_p:,.2f}</code> | SL mới: <code>${be_sl:,.2f}</code>\n• Giữ nguyên 100% vị thế gồng tới khi MMA15 cắt ngược MMA90!")
+                still_active.append(t)
+                continue
+
+            # Kiểm tra TP1 (cho M5 Scalp / Momentum)
             if not t.get('tp1_hit') and tp1 > 0:
                 is_tp1_hit = (curr_price >= tp1) if signal == 'LONG' else (curr_price <= tp1)
                 if is_tp1_hit:
@@ -409,9 +430,9 @@ def run_bridge():
                         comment = item.get('comment', 'CoinRadar')
                         sys_name_q = item.get('system', '')
 
-                        # Chỉ cho phép hệ thống M5 tự động khớp lệnh trên Exness MT5
-                        if sys_name_q and sys_name_q not in ['M5_SCALP', 'MOMENTUM_M5']:
-                            print(f"ℹ️ [Bridge] Bỏ qua {item_id} ({sys_name_q}) vì hiện chỉ cho phép bot M5 tự trade MT5!")
+                        # Cho phép cả hệ thống M5 (M5_SCALP, MOMENTUM_M5) và Madrid Ribbon Swing (MADRID_H4, MADRID_D1) tự động vào MT5
+                        if sys_name_q and sys_name_q not in ['M5_SCALP', 'MOMENTUM_M5', 'MADRID_H4', 'MADRID_D1']:
+                            print(f"ℹ️ [Bridge] Bỏ qua {item_id} ({sys_name_q}) vì không nằm trong danh sách tự trade MT5!")
                             executed_order_ids.add(item_id)
                             continue
 
@@ -430,9 +451,15 @@ def run_bridge():
                         has_unsafe_opposite = False
                         if live_pos:
                             for lp in live_pos:
-                                is_same = ("XAU" in lp.symbol and asset == 'GOLD') or ("BTC" in lp.symbol and asset == 'BTC')
+                                is_same = ("XAU" in lp.symbol and asset == 'GOLD') or ("BTC" in lp.symbol and asset == 'BTC') or ("ETH" in lp.symbol and asset == 'ETH')
                                 if is_same:
                                     lp_dir = 'LONG' if lp.type == mt5.POSITION_TYPE_BUY else 'SHORT'
+                                    # Nếu đang có lệnh cùng hệ thống & cùng tài sản -> không vào trùng
+                                    if comment and lp.comment and comment[:8] in lp.comment:
+                                        print(f"⛔ [Bridge Chống Trùng Lệnh]: Đã có vị thế {lp.comment} (#{lp.ticket}) đang chạy trên MT5!")
+                                        has_unsafe_opposite = True
+                                        executed_order_ids.add(item_id)
+                                        break
                                     if lp_dir != signal:
                                         # Kiểm tra xem vị thế ngược chiều đã có lãi & Free-risk chưa
                                         is_safe = False
