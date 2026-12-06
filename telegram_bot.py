@@ -4561,7 +4561,33 @@ def get_live_market_prices():
             except Exception:
                 continue
 
-        # Fallback 1: Lấy từ nến gần nhất nếu ticker 24hr bị nghẽn
+        # Fallback 1: OKX public ticker 24h (hoạt động ổn định kể cả trên server US như Railway)
+        if not got:
+            try:
+                inst = sym.replace('USDT', '-USDT')
+                okx_url = f"https://www.okx.com/api/v5/market/ticker?instId={inst}"
+                req = urllib.request.Request(okx_url, headers=HEADERS)
+                with urllib.request.urlopen(req, timeout=4) as r:
+                    od = json.loads(r.read().decode())
+                    if od.get('data'):
+                        row = od['data'][0]
+                        last_p = float(row.get('last', 0))
+                        open24 = float(row.get('open24h', 0)) or last_p
+                        chg_pct = ((last_p - open24) / open24 * 100.0) if open24 > 0 else 0.0
+                        if last_p > 0:
+                            results[sym] = {
+                                'price': last_p,
+                                'change': round(chg_pct, 2),
+                                'high': float(row.get('high24h', last_p)),
+                                'low': float(row.get('low24h', last_p)),
+                                'vol_m': float(row.get('volCcy24h', 0)) / 1_000_000
+                            }
+                            LIVE_MARKET_CACHE[sym] = results[sym]
+                            got = True
+            except Exception:
+                pass
+
+        # Fallback 2: Lấy từ nến gần nhất nếu cả Binance & OKX ticker bị nghẽn
         if not got:
             try:
                 kl = get_binance_klines(sym, '5m', 5)
