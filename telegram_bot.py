@@ -5717,11 +5717,11 @@ def analyze_madrid_ribbon_plan(asset):
     try:
         dec = 2 if asset == 'GOLD' else 1
         if asset == 'GOLD':
-            k_h4 = get_oanda_klines('240', 120)
-            k_d1 = get_oanda_klines('D', 120)
+            k_h4 = get_oanda_klines('240', 300)
+            k_d1 = get_oanda_klines('D', 300)
         else:
-            k_h4 = get_binance_klines('BTCUSDT', '4h', 120)
-            k_d1 = get_binance_klines('BTCUSDT', '1d', 120)
+            k_h4 = get_binance_klines('BTCUSDT', '4h', 300)
+            k_d1 = get_binance_klines('BTCUSDT', '1d', 300)
 
         if not k_h4 or len(k_h4) < 96 or not k_d1 or len(k_d1) < 95:
             return None
