@@ -6157,10 +6157,13 @@ def auto_diamond_alert_worker():
                     except Exception as e_wrep:
                         print(f"Lỗi gửi báo cáo tuần Thứ 2: {e_wrep}")
 
+            # Tắt toàn bộ kèo phụ/cũ (Radar OB H1, OB H1, Fibo M30, Thuận Trần M30) - chỉ giữ M5 Scalp, Momentum M5 & Madrid Ribbon Swing
+            ENABLE_LEGACY_ALERTS = False
+
             # 4. RADAR CẢNH BÁO CHẠM CẢN KHỐI OB H1 (VÀNG & BITCOIN)
             # 4.1. Radar Vàng
             p_g = plan_gold['current_price']
-            if (p_g >= plan_gold['b_ob_bot'] - 1.0 and p_g <= plan_gold['b_ob_top'] + 3.0):
+            if ENABLE_LEGACY_ALERTS and (p_g >= plan_gold['b_ob_bot'] - 1.0 and p_g <= plan_gold['b_ob_top'] + 3.0):
                 if now - LAST_RADAR_ALERT['GOLD_BEAR'] > 1800:
                     send_telegram(f"""🔔 <b>[RADAR: VÀNG ĐÃ CHẠM KHỐI BEARISH OB H1]</b> 🔔
 ━━━━━━━━━━━━━━━━━━
@@ -6172,7 +6175,7 @@ def auto_diamond_alert_worker():
 • Giá Vàng đã chính thức đi vào VÙNG CANH SELL!
 • Hãy mở chart M5 quan sát: Nếu nến M5 rút râu từ chối + nổ Volume thì chuẩn bị đón tín hiệu vào lệnh!""")
                     LAST_RADAR_ALERT['GOLD_BEAR'] = now
-            elif (p_g <= plan_gold['bull_ob_top'] + 1.0 and p_g >= plan_gold['bull_ob_bot'] - 3.0):
+            elif ENABLE_LEGACY_ALERTS and (p_g <= plan_gold['bull_ob_top'] + 1.0 and p_g >= plan_gold['bull_ob_bot'] - 3.0):
                 if now - LAST_RADAR_ALERT['GOLD_BULL'] > 1800:
                     send_telegram(f"""🔔 <b>[RADAR: VÀNG ĐÃ CHẠM KHỐI BULLISH OB H1]</b> 🔔
 ━━━━━━━━━━━━━━━━━━
@@ -6187,7 +6190,7 @@ def auto_diamond_alert_worker():
 
             # 4.2. Radar Bitcoin
             p_b = plan_btc['current_price']
-            if (p_b >= plan_btc['b_ob_bot'] - 50.0 and p_b <= plan_btc['b_ob_top'] + 150.0):
+            if ENABLE_LEGACY_ALERTS and (p_b >= plan_btc['b_ob_bot'] - 50.0 and p_b <= plan_btc['b_ob_top'] + 150.0):
                 if now - LAST_RADAR_ALERT['BTC_BEAR'] > 1800:
                     send_telegram(f"""🔔 <b>[RADAR: BTC ĐÃ CHẠM KHỐI BEARISH OB H1]</b> 🔔
 ━━━━━━━━━━━━━━━━━━
@@ -6199,7 +6202,7 @@ def auto_diamond_alert_worker():
 • Giá BTC đã chính thức đi vào VÙNG CANH SELL!
 • Hãy mở chart M5 quan sát: Nếu nến M5 rút râu từ chối + nổ Volume thì chuẩn bị đón tín hiệu vào lệnh!""")
                     LAST_RADAR_ALERT['BTC_BEAR'] = now
-            elif (p_b <= plan_btc['bull_ob_top'] + 50.0 and p_b >= plan_btc['bull_ob_bot'] - 150.0):
+            elif ENABLE_LEGACY_ALERTS and (p_b <= plan_btc['bull_ob_top'] + 50.0 and p_b >= plan_btc['bull_ob_bot'] - 150.0):
                 if now - LAST_RADAR_ALERT['BTC_BULL'] > 1800:
                     send_telegram(f"""🔔 <b>[RADAR: BTC ĐÃ CHẠM KHỐI BULLISH OB H1]</b> 🔔
 ━━━━━━━━━━━━━━━━━━
@@ -6220,7 +6223,7 @@ def auto_diamond_alert_worker():
                 ('REJECTION KEYVOLUME M5' in plan_gold.get('confirm_badge', ''))
             ) and (dist_to_cản_gold <= 10.0)
 
-            if not has_active_gold and is_gold_ready:
+            if ENABLE_LEGACY_ALERTS and not has_active_gold and is_gold_ready:
                 if now - LAST_ALERT_TIME['GOLD'] > 1200: # Cooldown giữa các kèo
                     price_gold = plan_gold['current_price']
                     entry_gold = price_gold # Vào ngay theo giá thị trường Market để không bị miss kèo!
@@ -6289,7 +6292,7 @@ def auto_diamond_alert_worker():
                 ('REJECTION KEYVOLUME M5' in plan_btc.get('confirm_badge', ''))
             ) and (dist_to_cản_btc <= 450.0)
 
-            if not has_active_btc and is_btc_ready:
+            if ENABLE_LEGACY_ALERTS and not has_active_btc and is_btc_ready:
                 if now - LAST_ALERT_TIME['BTC'] > 1200:
                     price_btc = plan_btc['current_price']
                     entry_l = price_btc # Khớp Market tức thì!
@@ -6473,7 +6476,7 @@ def auto_diamond_alert_worker():
             # 9. QUÉT TỰ ĐỘNG BẮN KÈO SWING H1 MA NỮ ĐẢO NGƯỢC (FAKE BREAKOUT REVERSAL)
             # Hệ thống Ma Nữ Đảo Ngược: Khi nến H1 thò râu phá giả cản Linechart -> Vào lệnh ngược hướng ăn sóng đảo chiều!
             # Winrate thực tế đạt 87.5% (14/16 lệnh thắng) khi áp dụng đảo ngược!
-            ENABLE_H1_MANU_AUTOTRADE = True
+            ENABLE_H1_MANU_AUTOTRADE = False
             if ENABLE_H1_MANU_AUTOTRADE:
                 if not has_active_gold_h1 and (now - LAST_ALERT_TIME.get('GOLD_MANU_H1', 0) > 1800):
                     p_gold_manu = analyze_manu_h1_plan('GOLD')
@@ -6573,7 +6576,7 @@ def auto_diamond_alert_worker():
                         )
 
             # 6. HỆ THỐNG FIBO SÓNG HỒI (FIBO_WAVE - M30 CONFIRM) CHO VÀNG & BTC
-            for f_asset, f_sym, f_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            for f_asset, f_sym, f_dec in ([] if not ENABLE_LEGACY_ALERTS else [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]):
                 if now - LAST_ALERT_TIME.get(f'{f_asset}_FIBO', 0) > 7200: # 2 tiếng quét 1 lần
                     f_plan = analyze_fibo_wave_plan(f_asset)
                     if f_plan and f_plan.get('is_ready'):
@@ -6606,7 +6609,7 @@ def auto_diamond_alert_worker():
                         )
 
             # 7. HỆ THỐNG THUẬN TRẦN ALA TRADING (KEYZONE + OVERBOUGHT/OVERSOLD M30)
-            for t_asset, t_sym, t_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            for t_asset, t_sym, t_dec in ([] if not ENABLE_LEGACY_ALERTS else [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]):
                 if now - LAST_ALERT_TIME.get(f'{t_asset}_THUANTRAN', 0) > 7200:
                     t_plan = analyze_thuan_tran_m30_plan(t_asset)
                     if t_plan and t_plan.get('is_ready'):
