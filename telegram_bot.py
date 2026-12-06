@@ -404,48 +404,54 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
     }
 
     # BẮN LỆNH THẬT LÊN EXNESS MT5
-    # 1. Nếu đang chạy trên máy tính Windows có MT5 terminal: Đặt lệnh trực tiếp
+    # Chỉ tự động vào lệnh Exness MT5 cho hệ thống M5 (M5_SCALP & MOMENTUM_M5)
+    # Các hệ thống H1/M30 khác vẫn báo Telegram để tham khảo nhưng KHÔNG tự mở lệnh trên MT5.
+    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5'}
     placed_direct = False
-    if mt5_mgr:
-        try:
-            mt5_res = mt5_mgr.send_mt5_order(
-                asset=asset,
-                signal_type=signal,
-                entry_p=entry_price,
-                sl_p=sl,
-                tp_p=tp2,
-                is_limit=(not is_filled),
-                comment=f"{system[:10]}_{signal[:4]}"
-            )
-            if mt5_res and mt5_res.get('success'):
-                new_t['mt5_ticket'] = mt5_res.get('order')
-                new_t['mt5_volume'] = mt5_res.get('volume')
-                placed_direct = True
-                print(f"✅ Đã vào lệnh MT5 Exness thành công: Ticket {new_t['mt5_ticket']} | Vol={new_t['mt5_volume']}")
-        except Exception as e_mt5:
-            print(f"❌ Lỗi gửi lệnh sang Exness MT5 cục bộ: {e_mt5}")
+    if system in MT5_AUTO_SYSTEMS:
+        if mt5_mgr:
+            try:
+                mt5_res = mt5_mgr.send_mt5_order(
+                    asset=asset,
+                    signal_type=signal,
+                    entry_p=entry_price,
+                    sl_p=sl,
+                    tp_p=tp2,
+                    is_limit=(not is_filled),
+                    comment=f"{system[:10]}_{signal[:4]}"
+                )
+                if mt5_res and mt5_res.get('success'):
+                    new_t['mt5_ticket'] = mt5_res.get('order')
+                    new_t['mt5_volume'] = mt5_res.get('volume')
+                    placed_direct = True
+                    print(f"✅ Đã vào lệnh MT5 Exness thành công: Ticket {new_t['mt5_ticket']} | Vol={new_t['mt5_volume']}")
+            except Exception as e_mt5:
+                print(f"❌ Lỗi gửi lệnh sang Exness MT5 cục bộ: {e_mt5}")
 
-    # 2. Nếu đang chạy trên Cloud (Render Linux): Đẩy lệnh vào Redis Queue để MT5 Local Bridge tự động nhặt và khớp ngay lập tức!
-    if not placed_direct:
-        try:
-            order_action = {
-                'id': new_t['id'],
-                'action': 'OPEN_ORDER',
-                'asset': asset,
-                'signal': signal,
-                'entry_p': entry_price,
-                'sl_p': sl,
-                'tp_p': tp2,
-                'is_limit': (not is_filled),
-                'comment': f"{system[:10]}_{signal[:4]}",
-                'timestamp': time.time()
-            }
-            q = redis_get_json('coinradar:mt5_order_queue', []) or []
-            q.append(order_action)
-            redis_set_json('coinradar:mt5_order_queue', q)
-            print(f"📡 Đã đẩy lệnh {new_t['id']} vào Cloud-to-Local MT5 Queue!")
-        except Exception as e_q:
-            print(f"Lỗi đẩy queue MT5: {e_q}")
+        # 2. Nếu đang chạy trên Cloud (Render Linux): Đẩy lệnh vào Redis Queue để MT5 Local Bridge tự động nhặt và khớp ngay lập tức!
+        if not placed_direct:
+            try:
+                order_action = {
+                    'id': new_t['id'],
+                    'action': 'OPEN_ORDER',
+                    'system': system,
+                    'asset': asset,
+                    'signal': signal,
+                    'entry_p': entry_price,
+                    'sl_p': sl,
+                    'tp_p': tp2,
+                    'is_limit': (not is_filled),
+                    'comment': f"{system[:10]}_{signal[:4]}",
+                    'timestamp': time.time()
+                }
+                q = redis_get_json('coinradar:mt5_order_queue', []) or []
+                q.append(order_action)
+                redis_set_json('coinradar:mt5_order_queue', q)
+                print(f"📡 Đã đẩy lệnh {new_t['id']} vào Cloud-to-Local MT5 Queue!")
+            except Exception as e_q:
+                print(f"Lỗi đẩy queue MT5: {e_q}")
+    else:
+        print(f"ℹ️ [CHỈ BÁO TELEGRAM - KHÔNG VÀO MT5]: Hệ thống {system} tạm thời chỉ gửi thông báo tham khảo.")
 
     trades.append(new_t)
     save_vip_trades(trades)

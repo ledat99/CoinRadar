@@ -364,6 +364,13 @@ def run_bridge():
                         tp_p = item.get('tp_p')
                         is_limit = item.get('is_limit', False)
                         comment = item.get('comment', 'CoinRadar')
+                        sys_name_q = item.get('system', '')
+
+                        # Chỉ cho phép hệ thống M5 tự động khớp lệnh trên Exness MT5
+                        if sys_name_q and sys_name_q not in ['M5_SCALP', 'MOMENTUM_M5']:
+                            print(f"ℹ️ [Bridge] Bỏ qua {item_id} ({sys_name_q}) vì hiện chỉ cho phép bot M5 tự trade MT5!")
+                            executed_order_ids.add(item_id)
+                            continue
 
                         # Chặn vào lệnh Vàng khi thị trường đóng cửa hoặc sắp đóng cửa (giờ VN)
                         if asset == 'GOLD':
