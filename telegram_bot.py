@@ -183,6 +183,19 @@ def get_binance_ticker_price(symbol='BTCUSDT'):
             return float(data['lastPrice'])
     except Exception:
         pass
+    # Fallback dự phòng 3: OKX public ticker (không bị chặn IP US trên Railway)
+    try:
+        inst = symbol.replace('USDT', '-USDT')
+        url = f"https://www.okx.com/api/v5/market/ticker?instId={inst}"
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=4) as r:
+            data = json.loads(r.read().decode())
+            if data.get('data'):
+                p_okx = float(data['data'][0].get('last', 0))
+                if p_okx > 0:
+                    return p_okx
+    except Exception:
+        pass
     return None
 
 
@@ -1482,12 +1495,14 @@ def handle_account_status(chat_id=None):
             curr_p = p_gold if is_gold else p_btc
             entry_p = t.get('entry_price', 0)
             sgn = t.get('signal', 'LONG')
-            diff = (curr_p - entry_p) if sgn == 'LONG' else (entry_p - curr_p)
-            # Khối lượng danh định ước tính theo Risk 1% (20u)
-            sl_dist = t.get('sl_dist') or abs(entry_p - t.get('sl', entry_p))
-            if sl_dist > 0:
-                pos_lot = t.get('mt5_volume') or (round(20.0 / (sl_dist * 100), 2) if is_gold else round(20.0 / sl_dist, 4))
-                trade_pnl_usd = diff * pos_lot * 100 if is_gold else diff * pos_lot
+            if curr_p and curr_p > 0 and entry_p > 0:
+                diff = (curr_p - entry_p) if sgn == 'LONG' else (entry_p - curr_p)
+                sl_dist = t.get('sl_dist') or abs(entry_p - t.get('sl', entry_p))
+                if sl_dist > 0:
+                    pos_lot = t.get('mt5_volume') or (round(20.0 / (sl_dist * 100), 2) if is_gold else round(20.0 / sl_dist, 4))
+                    trade_pnl_usd = diff * pos_lot * 100 if is_gold else diff * pos_lot
+                else:
+                    trade_pnl_usd = 0.0
             else:
                 trade_pnl_usd = 0.0
             t['calc_floating_usd'] = trade_pnl_usd
@@ -1508,14 +1523,15 @@ def handle_account_status(chat_id=None):
         pnl_f_emoji = "🟢" if total_float_usd >= 0 else "🔴"
 
         risk_mult, w_strk, l_strk = get_exness_dynamic_risk_multiplier()
-        eff_risk_pct = 5.0 * risk_mult
+        base_risk_pct = float(os.getenv("MT5_RISK_PERCENT", mt5_mgr.RISK_PERCENT if mt5_mgr else 2.5))
+        eff_risk_pct = base_risk_pct * risk_mult
         eff_risk_usd = round(base_balance * (eff_risk_pct / 100.0), 1)
         if risk_mult == 2.0:
             risk_mode_txt = f"🔥 <b>TĂNG TỐC x2</b> ({eff_risk_pct:.1f}% ~ ${eff_risk_usd:.1f} | Chuỗi {w_strk} Thắng liên tiếp)"
         elif risk_mult == 0.5:
             risk_mode_txt = f"🛡️ <b>PHÒNG THỦ 0.5x</b> ({eff_risk_pct:.1f}% ~ ${eff_risk_usd:.1f} | Chuỗi {l_strk} Thua liên tiếp)"
         else:
-            risk_mode_txt = f"⚖️ <b>Chuẩn 5.0% Vốn</b> (${eff_risk_usd:.1f} USD / Lệnh)"
+            risk_mode_txt = f"⚖️ <b>Chuẩn {base_risk_pct:.1f}% Vốn</b> (${eff_risk_usd:.1f} USD / Lệnh)"
 
         msg = f"""💼 <b>[BÁO CÁO TÀI SẢN & TRẠNG THÁI TÀI KHOẢN EXNESS]</b> 💼
 ━━━━━━━━━━━━━━━━━━
