@@ -664,13 +664,15 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 save_vip_history(history)
                 continue
 
-            # 2. Chỉ GOLD mới dời SL về Entry khi đạt +1.5R (BTC/ETH giữ SL gốc tránh quét râu)
-            if is_gold and not t.get('tp1_hit') and cur_r >= 1.5:
+            # 2. GOLD dời SL về Entry khi đạt +1.5R; BTC/ETH đợi hẳn +2.5R mới dời SL về Entry (tránh quét râu sớm)
+            be_target_r = 1.5 if is_gold else 2.5
+            if not t.get('tp1_hit') and cur_r >= be_target_r:
                 t['tp1_hit'] = True
-                t['sl'] = round(entry_p + 0.3, dec) if signal == 'LONG' else round(entry_p - 0.3, dec)
+                cushion = 0.3 if is_gold else (0.5 if is_eth else 10.0)
+                t['sl'] = round(entry_p + cushion, dec) if signal == 'LONG' else round(entry_p - cushion, dec)
                 t['status'] = 'TP1_HIT_RISK_FREE'
                 save_vip_trades(trades)
-                send_telegram(f"🛡️ <b>[MADRID SWING VÀNG: ĐẠT +1.5R - DỜI SL VỀ ENTRY]</b>\n• Entry: <code>${entry_p:,.{dec}f}</code> | SL mới: <code>${t['sl']:,.{dec}f}</code>\n• Gồng nguyên 100% vị thế không giới hạn TP tới khi MMA15 cắt ngược MMA90!", reply_markup=get_main_keyboard())
+                send_telegram(f"🛡️ <b>[MADRID SWING: ĐẠT +{be_target_r}R - DỜI SL VỀ ENTRY]</b>\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Entry: <code>${entry_p:,.{dec}f}</code> | SL mới: <code>${t['sl']:,.{dec}f}</code>\n• Gồng nguyên 100% vị thế không giới hạn TP tới khi MMA15 cắt ngược MMA90!", reply_markup=get_main_keyboard())
 
             # 3. Thông báo cột mốc R (+3R, +5R, +10R, +15R, +20R, +30R...)
             last_m = t.get('last_milestone_r', 0)
