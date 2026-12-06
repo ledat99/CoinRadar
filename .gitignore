@@ -5,3 +5,7 @@ __pycache__/
 
 
 xauusd_m5_data.json
+tests_and_backtests/
+*.log
+bot_status.json
+user_activity_log.json
