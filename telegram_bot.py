@@ -5890,14 +5890,15 @@ def _eval_madrid_tf(bars, dec, asset, tf_label):
 
     curr_p = closes[-1]
     ref_dir = signal if signal else ('LONG' if c1_15 > c1_90 else 'SHORT')
+    sl_cap_atr = 3.5 if asset == 'GOLD' else 2.2
     if ref_dir == 'LONG':
         swing_low = min(lows[-14:-1])
-        sl = round(max(min(swing_low, curr_p - 1.5 * atr14), curr_p - 3.5 * atr14), dec)
+        sl = round(max(min(swing_low, curr_p - 1.5 * atr14), curr_p - sl_cap_atr * atr14), dec)
         risk = abs(curr_p - sl)
         tp1 = round(curr_p + risk * 1.5, dec)
     else:
         swing_high = max(highs[-14:-1])
-        sl = round(min(max(swing_high, curr_p + 1.5 * atr14), curr_p + 3.5 * atr14), dec)
+        sl = round(min(max(swing_high, curr_p + 1.5 * atr14), curr_p + sl_cap_atr * atr14), dec)
         risk = abs(sl - curr_p)
         tp1 = round(curr_p - risk * 1.5, dec)
 
