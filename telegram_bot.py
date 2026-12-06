@@ -158,7 +158,35 @@ def get_binance_klines(symbol='BTCUSDT', interval='5m', limit=60):
             return bars
         except Exception:
             continue
-    print(f"Lỗi toàn bộ mirrors Binance klines ({symbol} {interval})")
+    print(f"Lỗi toàn bộ mirrors Binance klines ({symbol} {interval}) -> chuyển sang OKX fallback")
+    # Fallback OKX public candles (không bị chặn IP US trên Railway)
+    try:
+        okx_map = {
+            '5': '5m', '5m': '5m', '15': '15m', '15m': '15m',
+            '60': '1H', '1h': '1H', '240': '4H', '4h': '4H',
+            'D': '1D', '1d': '1D', 'W': '1W', '1w': '1W'
+        }
+        okx_bar = okx_map.get(str(interval), iv)
+        inst = symbol.replace('USDT', '-USDT') if 'USDT' in symbol else f"{symbol}-USDT"
+        okx_limit = min(int(limit), 300)
+        okx_url = f"https://www.okx.com/api/v5/market/candles?instId={inst}&bar={okx_bar}&limit={okx_limit}"
+        req = urllib.request.Request(okx_url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=6) as r:
+            od = json.loads(r.read().decode())
+            if od.get('data'):
+                bars = []
+                for k in od['data']:
+                    bars.append([
+                        int(k[0]),
+                        float(k[1]),
+                        float(k[2]),
+                        float(k[3]),
+                        float(k[4]),
+                        float(k[5])
+                    ])
+                return bars
+    except Exception as e_okx:
+        print(f"Lỗi OKX klines ({symbol} {interval}): {e_okx}")
     return []
 
 def get_binance_ticker_price(symbol='BTCUSDT'):
@@ -3057,7 +3085,7 @@ def handle_btc(chat_id=None):
 ━━━━━━━━━━━━━━━━━━
 🧠 <b>TRẠNG THÁI HIỆN TẠI:</b>
 • <b>Tín hiệu vào lệnh:</b> <b>{plan['confirm_badge']}</b>
-• <b>Cấu trúc M15:</b> {plan['m15_status']}
+• <b>Cấu trúc M15:</b> {plan.get('m15_status', 'Đang cập nhật...')}
 • <b>Nhận định:</b> {plan['action_advice']}
 ━━━━━━━━━━━━━━━━━━
 <i>🛡️ Quản lý vốn: Rủi ro tối đa 2% ($40.0 trên tài khoản $2,000).</i>"""
@@ -3449,7 +3477,7 @@ def handle_gold(chat_id=None):
 ━━━━━━━━━━━━━━━━━━
 🧠 <b>TRẠNG THÁI HIỆN TẠI:</b>
 • <b>Tín hiệu vào lệnh:</b> <b>{plan['confirm_badge']}</b>
-• <b>Cấu trúc M15:</b> {plan['m15_status']}
+• <b>Cấu trúc M15:</b> {plan.get('m15_status', 'Đang cập nhật...')}
 • <b>Nhận định:</b> {plan['action_advice']}
 ━━━━━━━━━━━━━━━━━━
 <i>🛡️ Quản lý vốn MT5: Rủi ro tối đa 2% ($40.0 trên tài khoản $2,000 ~ 0.02-0.04 lot).</i>"""
