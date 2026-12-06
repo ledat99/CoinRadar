@@ -9,3 +9,4 @@ tests_and_backtests/
 *.log
 bot_status.json
 user_activity_log.json
+*.xlsx

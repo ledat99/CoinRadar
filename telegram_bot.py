@@ -18,6 +18,12 @@ except Exception as e:
     mt5_mgr = None
     print(f"Không thể import mt5_trade_manager: {e}")
 
+try:
+    from trade_journal_excel import export_trade_journal_excel
+except Exception as e_xls:
+    export_trade_journal_excel = None
+    print(f"Không thể import trade_journal_excel: {e_xls}")
+
 CONFIG = {
     'TELEGRAM_BOT_TOKEN': '9051874352:AAFrnfJ8Mm0QF4wBlz8V3vYjYiqz5_sIVF8',
     'TELEGRAM_CHAT_ID': '6022180065',
@@ -267,13 +273,44 @@ def load_vip_history():
         print(f"Lỗi load_vip_history: {e}")
     return []
 
+def get_live_capital_snapshot():
+    """Lấy (balance, equity, currency, is_live) từ MT5 hoặc Redis cache."""
+    acc = None
+    if mt5_mgr:
+        try:
+            acc = mt5_mgr.get_account_summary()
+        except Exception:
+            acc = None
+    if not acc:
+        acc = redis_get_json('coinradar:mt5_live_account_summary', None)
+    if acc and acc.get('balance') is not None:
+        bal = float(acc.get('balance', 0.0))
+        eq = float(acc.get('equity', bal))
+        curr = acc.get('currency', 'USD')
+        return round(bal, 2), round(eq, 2), curr, True
+    bal_cfg = float(CONFIG.get('ACCOUNT_BALANCE', 2000.0))
+    return round(bal_cfg, 2), round(bal_cfg, 2), 'USD', False
+
+def get_capital_status_line():
+    bal, eq, curr, is_live = get_live_capital_snapshot()
+    tag = "Exness MT5" if is_live else "Vốn cấu hình"
+    return f"\n💼 <b>Vốn hiện tại ({tag}):</b> <code>${bal:,.2f} {curr}</code> (Equity: <code>${eq:,.2f} {curr}</code>)"
+
 def save_vip_history(history):
+    bal, _, _, _ = get_live_capital_snapshot()
+    if history and isinstance(history[-1], dict) and history[-1].get('balance_after') is None:
+        history[-1]['balance_after'] = bal
     redis_set_json('coinradar:vip_trade_history', history)
     try:
         with open(VIP_HISTORY_FILE, 'w', encoding='utf-8') as f:
             json.dump(history, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print(f"Lỗi save_vip_history: {e}")
+    if export_trade_journal_excel:
+        try:
+            export_trade_journal_excel(load_vip_trades(), history, current_balance=bal)
+        except Exception as e_ex:
+            print(f"Lỗi cập nhật Excel: {e_ex}")
 
 def push_mt5_action(action, **kwargs):
     """Đẩy lệnh/thao tác sang cho MT5 Local Bridge xử lý trên máy Windows."""
@@ -501,6 +538,12 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
 
     trades.append(new_t)
     save_vip_trades(trades)
+    if export_trade_journal_excel:
+        try:
+            bal, _, _, _ = get_live_capital_snapshot()
+            export_trade_journal_excel(trades, load_vip_history(), current_balance=bal)
+        except Exception as e_ex:
+            print(f"Lỗi cập nhật Excel khi mở lệnh: {e_ex}")
     return new_t
 
 
@@ -652,12 +695,12 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 if t.get('tp1_hit'):
                     t['status'] = 'CLOSED_BREAKEVEN'
                     t['profit'] = round(abs(sl - entry_p), dec)
-                    msg_be = f"🛡️ <b>[MADRID SWING: ĐÁ SL ENTRY HOÀ VỐN]</b>\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Entry: <code>${entry_p:,.{dec}f}</code> | Đóng: <code>${sl:,.{dec}f}</code> (An toàn vốn 100%)"
+                    msg_be = f"🛡️ <b>[MADRID SWING: ĐÁ SL ENTRY HOÀ VỐN]</b>\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Entry: <code>${entry_p:,.{dec}f}</code> | Đóng: <code>${sl:,.{dec}f}</code> (An toàn vốn 100%)" + get_capital_status_line()
                     send_telegram(msg_be, reply_markup=get_main_keyboard())
                 else:
                     t['status'] = 'CLOSED_SL'
                     t['profit'] = -round(abs(sl - entry_p), dec)
-                    msg_sl = f"⚠️ <b>[MADRID SWING: CHẠM SL (-1.0R)]</b>\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Entry: <code>${entry_p:,.{dec}f}</code> | SL: <code>${sl:,.{dec}f}</code> (-{abs(t['profit']):,.{dec}f} {unit})"
+                    msg_sl = f"⚠️ <b>[MADRID SWING: CHẠM SL (-1.0R)]</b>\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Entry: <code>${entry_p:,.{dec}f}</code> | SL: <code>${sl:,.{dec}f}</code> (-{abs(t['profit']):,.{dec}f} {unit})" + get_capital_status_line()
                     send_telegram(msg_sl, reply_markup=get_main_keyboard())
                 history.append(t)
                 save_vip_history(history)
@@ -698,7 +741,7 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
                 t['status'] = 'CLOSED_RUNNER' if t['profit'] > 0 else 'CLOSED_SL'
                 history.append(t)
                 save_vip_history(history)
-                send_telegram(f"🏁 <b>[MADRID SWING: CHỐT TOÀN BỘ SIÊU SÓNG!]</b> 🏁\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Lý do: {exit_reason}\n• Entry: <code>${entry_p:,.{dec}f}</code> ➔ Đóng: <b>${curr_p:,.{dec}f}</b>\n• 🎉 Kết quả: <b>{t['profit']:+,.{dec}f} {unit} ({cur_r:+.2f}R)</b>!", reply_markup=get_main_keyboard())
+                send_telegram(f"🏁 <b>[MADRID SWING: CHỐT TOÀN BỘ SIÊU SÓNG!]</b> 🏁\n• Tài sản: <b>{sym_name}</b> ({signal})\n• Lý do: {exit_reason}\n• Entry: <code>${entry_p:,.{dec}f}</code> ➔ Đóng: <b>${curr_p:,.{dec}f}</b>\n• 🎉 Kết quả: <b>{t['profit']:+,.{dec}f} {unit} ({cur_r:+.2f}R)</b>!" + get_capital_status_line(), reply_markup=get_main_keyboard())
                 continue
 
             remaining.append(t)
@@ -1105,7 +1148,7 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 🟢 Hệ thống sẵn sàng tìm kiếm điểm vào mới."""
                 history.append(t)
                 save_vip_history(history)
-                send_telegram(msg, reply_markup=get_main_keyboard())
+                send_telegram(msg + get_capital_status_line(), reply_markup=get_main_keyboard())
                 continue
 
             remaining.append(t)
@@ -1393,7 +1436,7 @@ def check_and_update_vip_trades(curr_gold_p, curr_btc_p):
 🟢 Hệ thống sẵn sàng tìm kiếm điểm vào mới."""
                 history.append(t)
                 save_vip_history(history)
-                send_telegram(msg, reply_markup=get_main_keyboard())
+                send_telegram(msg + get_capital_status_line(), reply_markup=get_main_keyboard())
                 continue
 
             remaining.append(t)
@@ -1795,6 +1838,128 @@ def handle_check_vip_trades(chat_id=None):
         send_telegram(msg, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
     except Exception as e:
         send_telegram(f"Lỗi kiểm tra lệnh: {e}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+
+def handle_check_entry_setups(chat_id=None):
+    """Kiểm tra ngay lập tức toàn bộ các hệ thống đang bật xem có kèo nào đủ điều kiện vào lệnh hay không."""
+    try:
+        active_trades = load_vip_trades()
+        bal, eq, curr, is_live = get_live_capital_snapshot()
+        cap_lbl = f"<code>${bal:,.2f} {curr}</code> (Equity: <code>${eq:,.2f}</code>)" if is_live else f"<code>${bal:,.2f} {curr}</code>"
+        lines = [
+            "🎯 <b>[KIỂM TRA LỆNH CÓ THỂ VÀO NGAY LÚC NÀY]</b>",
+            "━━━━━━━━━━━━━━━━━━",
+            f"💼 <b>Vốn hiện tại:</b> {cap_lbl}",
+            ""
+        ]
+
+        ready_list = []
+        wait_list = []
+
+        # 1. M5 SCALP (GOLD & BTC)
+        for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            has_act = any(t.get('symbol') == sym and t.get('system') == 'M5_SCALP' for t in active_trades)
+            try:
+                p = analyze_scalp_vp_plan(asset)
+            except Exception as e_p:
+                wait_list.append(f"• <b>M5 Scalp {asset}:</b> Lỗi lấy dữ liệu ({e_p})")
+                continue
+            if p and p.get('is_setup'):
+                sl_d = abs(p['curr_p'] - p['sl']) or 1.0
+                rr_v = abs(p['tp2'] - p['curr_p']) / sl_d
+                blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
+                ready_list.append(
+                    f"🟢 <b>[M5_SCALP - {asset}] {p['signal']}</b>{blk}\n"
+                    f"   • Entry: <code>${p['curr_p']:,.{dec}f}</code> | SL: <code>${p['sl']:,.{dec}f}</code>\n"
+                    f"   • TP1: <code>${p['tp1']:,.{dec}f}</code> | TP2: <code>${p['tp2']:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
+                )
+            else:
+                reason = (p.get('defense_badge') if p else None) or "Chưa có tín hiệu từ chối vùng cản M5"
+                if has_act:
+                    reason = f"Đang giữ lệnh active | {reason}"
+                wait_list.append(f"• <b>M5_SCALP {asset}:</b> {reason}")
+
+        # 2. MOMENTUM M5 (GOLD & BTC)
+        for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            has_act = any(t.get('symbol') == sym and t.get('system') == 'MOMENTUM_M5' for t in active_trades)
+            try:
+                mp = analyze_momentum_breakout_m5(asset)
+            except Exception as e_m:
+                wait_list.append(f"• <b>Momentum M5 {asset}:</b> Lỗi ({e_m})")
+                continue
+            if mp and mp.get('is_setup'):
+                rr_v = abs(mp['tp2'] - mp['curr_p']) / (mp['sl_dist'] or 1.0)
+                blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
+                ready_list.append(
+                    f"🌊 <b>[MOMENTUM_M5 - {asset}] {mp['signal']}</b>{blk}\n"
+                    f"   • Entry: <code>${mp['curr_p']:,.{dec}f}</code> | SL: <code>${mp['sl']:,.{dec}f}</code>\n"
+                    f"   • TP1: <code>${mp['tp1']:,.{dec}f}</code> | TP2: <code>${mp['tp2']:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
+                )
+            else:
+                reason = (mp.get('reason') if mp else None) or "Chưa có nến M5 bứt phá đỉnh/đáy 12 nến kèm Vol"
+                if has_act:
+                    reason = f"Đang giữ lệnh active | {reason}"
+                wait_list.append(f"• <b>MOMENTUM_M5 {asset}:</b> {reason}")
+
+        # 3. MADRID RIBBON H4 & D1 (GOLD & BTC)
+        for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            try:
+                mr = analyze_madrid_ribbon_plan(asset)
+            except Exception as e_mr:
+                wait_list.append(f"• <b>Madrid {asset}:</b> Lỗi ({e_mr})")
+                continue
+            if not mr:
+                wait_list.append(f"• <b>Madrid {asset}:</b> Thiếu dữ liệu nến")
+                continue
+            for tf_key, sys_code in [('h4', 'MADRID_H4'), ('d1', 'MADRID_D1')]:
+                tf_p = mr.get(tf_key, {})
+                has_act = any(t.get('symbol') == sym and t.get('system') in ([sys_code, 'MADRID_SWING'] if sys_code == 'MADRID_H4' else [sys_code]) for t in active_trades)
+                if tf_p.get('is_setup'):
+                    blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
+                    ready_list.append(
+                        f"🎀 <b>[{sys_code} - {asset}] {tf_p['signal']}</b>{blk}\n"
+                        f"   • Entry: <code>${tf_p['curr_p']:,.{dec}f}</code> | SL: <code>${tf_p['sl']:,.{dec}f}</code> (~{tf_p['risk']:,.{dec}f})\n"
+                        f"   • Mục tiêu: <b>Gồng tới khi MMA15 cắt ngược MMA90</b> | Lọc: {tf_p.get('sideway_reason', 'OK')}"
+                    )
+                else:
+                    reason = tf_p.get('sideway_reason') or tf_p.get('reason') or "Chưa có giao cắt MMA15/90 đủ điều kiện"
+                    if has_act:
+                        reason = f"Đang giữ lệnh active | {reason}"
+                    wait_list.append(f"• <b>{sys_code} {asset}:</b> {reason}")
+
+        if ready_list:
+            lines.append("🔥 <b>KÈO ĐỦ ĐIỀU KIỆN VÀO NGAY:</b>")
+            lines.extend(ready_list)
+        else:
+            lines.append("⏳ <b>Hiện tại CHƯA có kèo nào đạt đủ 100% điều kiện vào lệnh.</b>")
+
+        lines.append("\n📋 <b>TRẠNG THÁI CHI TIẾT TỪNG HỆ THỐNG:</b>")
+        lines.extend(wait_list)
+        send_telegram("\n".join(lines), reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+    except Exception as e:
+        send_telegram(f"Lỗi kiểm tra kèo vào lệnh: {e}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+
+def handle_export_excel(chat_id=None):
+    """Tạo mới file Excel nhật ký giao dịch theo ngày & phương pháp và gửi qua Telegram."""
+    try:
+        if not export_trade_journal_excel:
+            send_telegram("❌ Chưa cài thư viện <code>openpyxl</code> để xuất file Excel.", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+            return
+        active = load_vip_trades()
+        history = load_vip_history()
+        bal, eq, curr, _ = get_live_capital_snapshot()
+        xls_path = export_trade_journal_excel(active, history, current_balance=bal)
+        if xls_path and os.path.exists(xls_path):
+            cap_txt = (
+                f"📊 <b>NHẬT KÝ GIAO DỊCH EXCEL</b>\n"
+                f"• Lệnh đang chạy: <b>{len(active)}</b> | Lệnh đã đóng: <b>{len(history)}</b>\n"
+                f"• Vốn hiện tại: <code>${bal:,.2f} {curr}</code> (Equity: <code>${eq:,.2f} {curr}</code>)\n"
+                f"• Gồm 3 sheet: <i>Nhật ký lệnh</i>, <i>Theo ngày</i>, <i>Theo phương pháp</i>."
+            )
+            send_telegram_document(xls_path, caption=cap_txt, target_chat_id=chat_id)
+        else:
+            send_telegram("❌ Không tạo được file Excel.", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
+    except Exception as e:
+        send_telegram(f"Lỗi xuất file Excel: {e}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
 REPORT_STATE_FILE = os.path.join(os.path.dirname(__file__), 'report_state.json')
 
@@ -2278,6 +2443,22 @@ def send_telegram(text, reply_markup=None, target_chat_id=None):
         except Exception as e:
             print(f"Lỗi broadcast tới {uid}: {e}")
 
+def send_telegram_document(file_path, caption="", target_chat_id=None):
+    """Gửi file đính kèm (Excel/CSV) qua Telegram."""
+    url = f"https://api.telegram.org/bot{CONFIG['TELEGRAM_BOT_TOKEN']}/sendDocument"
+    targets = [str(target_chat_id)] if target_chat_id is not None else list(load_authorized_users().keys())
+    for uid in targets:
+        try:
+            with open(file_path, 'rb') as f:
+                requests.post(
+                    url,
+                    data={"chat_id": str(uid), "caption": caption, "parse_mode": "HTML"},
+                    files={"document": (os.path.basename(file_path), f)},
+                    timeout=20
+                )
+        except Exception as e:
+            print(f"Lỗi gửi file Telegram tới {uid}: {e}")
+
 def get_main_keyboard():
     is_active = get_bot_active_status()
     btn_status = "🔴 TẮT BOT (Dừng Tự Động)" if is_active else "🟢 BẬT BOT (Chạy Tự Động)"
@@ -2290,7 +2471,8 @@ def get_main_keyboard():
             [{"text": "🎯 Scalping Volume Profile M5"}, {"text": "🧙‍♀️ Swing H1 Ma Nữ (Senpai Thành)"}],
             [{"text": "🥋 Thuận Trần M30 (KeyZone & Div)"}, {"text": "📐 Fibo Sóng Hồi (H1)"}],
             [{"text": "⚡ Tuyệt Chiêu H4 Lưỡng Lự"}, {"text": "🎀 Madrid Ribbon (Swing H4/D1)"}],
-            [{"text": "🔍 Kiểm Tra Lệnh & Báo Cáo Ngày"}, {"text": "⚙️ Menu Hỗ Trợ"}]
+            [{"text": "🔍 Kiểm Tra Lệnh & Báo Cáo Ngày"}, {"text": "🎯 Kiểm Tra Kèo Có Thể Vào"}],
+            [{"text": "📊 Xuất File Excel"}, {"text": "⚙️ Menu Hỗ Trợ"}]
         ],
         "resize_keyboard": True,
         "is_persistent": True
@@ -5652,6 +5834,10 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                     elif text in ["/check", "check", "🔍 Kiểm Tra Lệnh & Báo Cáo Ngày"]:
 
                         handle_check_vip_trades(chat_id=chat_id)
+                    elif text in ["/vaolenh", "/keo", "/scan", "🎯 Kiểm Tra Kèo Có Thể Vào"]:
+                        handle_check_entry_setups(chat_id=chat_id)
+                    elif text in ["/excel", "excel", "📊 Xuất File Excel"]:
+                        handle_export_excel(chat_id=chat_id)
                     elif text in ["/meme", "/coinrac", "/junk", "/gem", "/alt", "💣 Săn Coin Rác (Vol > $100M)", "coinrac", "coin rác", "Coin rác", "săn coin rác", "san coin rac"]:
                         handle_meme_coins(chat_id=chat_id)
                     elif text in ["/h4", "⚡ Tuyệt Chiêu H4 Lưỡng Lự", "h4", "H4", "breakout", "Breakout"]:

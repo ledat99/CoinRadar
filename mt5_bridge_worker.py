@@ -17,6 +17,10 @@ import datetime
 import requests
 import MetaTrader5 as mt5
 import mt5_trade_manager as mgr
+try:
+    from trade_journal_excel import export_trade_journal_excel
+except Exception:
+    export_trade_journal_excel = None
 
 UPSTASH_URL = os.environ.get('UPSTASH_REDIS_REST_URL', 'https://sure-fox-217928.upstash.io')
 UPSTASH_TOKEN = os.environ.get('UPSTASH_REDIS_REST_TOKEN', 'gQAAAAAAA1NIAAIgcDE3MTFiMWZhNDBlNTM0NThjOTYwNTk0YzRmZmYzNjYyNA')
@@ -366,6 +370,14 @@ def sync_closed_mt5_trades():
 💵 <b>Lợi Nhuận: {actual_profit_usd:+,.2f} USD ({t['profit']:+,.2f} giá)</b>
 ━━━━━━━━━━━━━━━━━━"""
 
+        acc_after = mgr.get_account_summary()
+        bal_val = float(acc_after.get('balance', 0.0)) if acc_after else None
+        eq_val = float(acc_after.get('equity', 0.0)) if acc_after else None
+        curr_lbl = acc_after.get('currency', 'USD') if acc_after else 'USD'
+        if bal_val is not None:
+            t['balance_after'] = round(bal_val, 2)
+            msg += f"\n💼 <b>Vốn hiện tại:</b> <code>${bal_val:,.2f} {curr_lbl}</code> (Equity: <code>${eq_val:,.2f} {curr_lbl}</code>)"
+
         history.append(t)
         closed_any = True
         print(f"📊 [MT5 Closed Deal] Ticket {ticket}: Price={actual_close_p}, Profit=${actual_profit_usd}, Comment={deal_comment}")
@@ -375,6 +387,12 @@ def sync_closed_mt5_trades():
         redis_set_json('coinradar:vip_active_trades', still_active)
     if closed_any:
         redis_set_json('coinradar:vip_trade_history', history)
+        if export_trade_journal_excel:
+            try:
+                acc_now = mgr.get_account_summary()
+                export_trade_journal_excel(still_active, history, current_balance=(acc_now.get('balance') if acc_now else None))
+            except Exception as ex_xls:
+                print(f"Lỗi xuất Excel: {ex_xls}")
 
 def run_bridge():
     print("=" * 55)
