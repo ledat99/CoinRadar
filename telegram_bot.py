@@ -5853,14 +5853,24 @@ def _eval_madrid_tf(bars, dec, asset, tf_label):
         if (ema15[j] - ema90[j]) * (ema15[j - 1] - ema90[j - 1]) <= 0:
             whipsaw_cnt += 1
 
-    # Vùng nến hộp 15 nến trước đó
+    # Vùng nến hộp 15 nến trước đó & kiểm tra đã từng phá hộp trong 8 nến gần nhất
     box_high = max(highs[-17:-2])
     box_low = min(lows[-17:-2])
-    in_sideway_box = (closes[-2] <= box_high * 0.999) and (closes[-2] >= box_low * 1.001)
+    broke_up_8 = False
+    broke_dn_8 = False
+    n_len = len(closes)
+    for k in range(max(16, n_len - 9), n_len - 1):
+        bh_k = max(highs[k - 15:k])
+        bl_k = min(lows[k - 15:k])
+        if closes[k] > bh_k * 0.999:
+            broke_up_8 = True
+        if closes[k] < bl_k * 1.001:
+            broke_dn_8 = True
+    in_sideway_box = not (broke_up_8 or broke_dn_8)
 
     if asset == 'GOLD':
         is_sideway = (whipsaw_cnt >= 2) or (tf_label == 'H4' and in_sideway_box)
-        sideway_reason = f"Kẹt trong Vùng Nến Hộp 15 nến [{box_low:,.2f} - {box_high:,.2f}]" if in_sideway_box else (f"Xoắn dây {whipsaw_cnt} lần" if whipsaw_cnt >= 2 else "Thoát vùng nến (Trend rõ)")
+        sideway_reason = f"Kẹt trong Vùng Nến Hộp 15 nến [{box_low:,.2f} - {box_high:,.2f}]" if in_sideway_box else (f"Xoắn dây {whipsaw_cnt} lần" if whipsaw_cnt >= 2 else "Đã phá hộp vùng nến (Trend rõ)")
     else:
         is_sideway = (whipsaw_cnt >= 2) or (tf_label == 'H4' and adx14 < 18.0)
         sideway_reason = f"ADX={adx14} < 18 (Động lượng yếu)" if adx14 < 18.0 else (f"Xoắn dây {whipsaw_cnt} lần" if whipsaw_cnt >= 2 else f"Trend khỏe (ADX={adx14})")
@@ -5871,10 +5881,10 @@ def _eval_madrid_tf(bars, dec, asset, tf_label):
     is_setup = False
     signal = None
     if (cross_up or cross_dn) and not is_sideway:
-        if cross_up and (asset != 'GOLD' or tf_label != 'H4' or closes[-2] > box_high * 0.999):
+        if cross_up and (asset != 'GOLD' or tf_label != 'H4' or broke_up_8):
             is_setup = True
             signal = 'LONG'
-        elif cross_dn and (asset != 'GOLD' or tf_label != 'H4' or closes[-2] < box_low * 1.001):
+        elif cross_dn and (asset != 'GOLD' or tf_label != 'H4' or broke_dn_8):
             is_setup = True
             signal = 'SHORT'
 
