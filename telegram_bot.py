@@ -5959,7 +5959,7 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                         set_bot_active_status(True)
                         msg_on = """🟢 <b>[TRẠNG THÁI BOT: ĐÃ BẬT HOẠT ĐỘNG TỰ ĐỘNG]</b>
 ━━━━━━━━━━━━━━━━━━
-⚡ Hệ thống đã kích hoạt lại chế độ tự động quét tín hiệu (M5 Scalp, M30 Thuận Trần, M30 Fibo, H1 Ma Nữ) và tự động quản lý lệnh theo quy tắc 1% Risk trên Exness MT5!
+⚡ Hệ thống đã kích hoạt lại chế độ tự động quét tín hiệu (M5 Scalp, Momentum M5, Madrid Ribbon H4/D1 - Vàng & BTC) và tự động quản lý lệnh theo quy tắc 2.5% Risk trên Exness MT5!
 🚀 Chúc bạn giao dịch kỷ luật và gặt hái nhiều lợi nhuận!"""
                         send_telegram(msg_on, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
