@@ -2301,6 +2301,54 @@ def handle_trade_summary(chat_id=None):
         ]
         stats_7d = compute_trade_stats(trades_7d)
 
+        # Thống kê tách riêng theo từng phương pháp trade (system)
+        sys_labels = {
+            'M5_SCALP': '🎯 Scalping M5 (Volume Profile)',
+            'MOMENTUM_M5': '🌊 Momentum Đột Biến M5',
+            'MADRID_H4': '🎀 Madrid Ribbon H4',
+            'MADRID_D1': '📅 Madrid Ribbon D1',
+            'MADRID_SWING': '🎀 Madrid Swing (Cũ)',
+            'H1_MANU': '🧙‍♀️ Swing H1 Ma Nữ',
+            'FIBO_WAVE': '📐 Fibo Sóng Hồi M30',
+            'THUAN_TRAN_M30': '🥋 Thuận Trần M30',
+            'H4_BREAKOUT': '⚡ H4 Lưỡng Lự',
+        }
+        core_systems = ['M5_SCALP', 'MOMENTUM_M5', 'MADRID_H4', 'MADRID_D1']
+        all_sys_keys = list(core_systems)
+        for t in (history + active):
+            s_k = t.get('system', 'M5_SCALP')
+            if s_k not in all_sys_keys:
+                all_sys_keys.append(s_k)
+
+        method_blocks = []
+        for s_k in all_sys_keys:
+            s_hist = [t for t in history if t.get('system', 'M5_SCALP') == s_k]
+            s_act = [t for t in active if t.get('system', 'M5_SCALP') == s_k]
+            if not s_hist and not s_act and s_k not in core_systems:
+                continue
+            s_st = compute_trade_stats(s_hist)
+            s_usd = round(sum(float(t.get('profit_usd', 0.0) or 0.0) for t in s_hist if t.get('profit_usd') is not None), 2)
+            s_r = 0.0
+            for t in s_hist:
+                if t.get('status') in ['CANCELLED_MISSED', 'CANCELLED_INVALID']:
+                    continue
+                sl_d = float(t.get('sl_dist') or abs(float(t.get('entry_price') or 0) - float(t.get('orig_sl') or t.get('sl') or 0)) or 0)
+                if sl_d > 0:
+                    r_v = float(t.get('profit') or 0) / sl_d
+                    if t.get('status') == 'CLOSED_SL' and r_v > 0:
+                        r_v = -abs(r_v)
+                    s_r += r_v
+            s_r = round(s_r, 2)
+            lbl = sys_labels.get(s_k, f"📌 {s_k}")
+            usd_part = f" | USD: <b>{s_usd:+,.2f}$</b>" if any(t.get('profit_usd') is not None for t in s_hist) else ""
+            method_blocks.append(
+                f"• <b>{lbl}:</b>\n"
+                f"   ◦ Đang chạy: <b>{len(s_act)}</b> | Đã đóng: <b>{s_st['total']}</b> "
+                f"(🟢 {s_st['wins']} | 🛡️ {s_st['be']} | 🔴 {s_st['losses']} | WR: <b>{s_st['winrate']}%</b>)\n"
+                f"   ◦ Hiệu suất: <b>{s_r:+.2f}R</b>{usd_part} | Vàng: <b>{s_st['pnl_gold']:+,.2f}</b> | BTC: <b>{s_st['pnl_btc']:+,.1f}</b>"
+            )
+        method_section = "\n".join(method_blocks) if method_blocks else "<i>Chưa có dữ liệu theo phương pháp.</i>"
+
         msg = f"""📊 <b>[TỔNG KẾT HIỆU SUẤT KÈO: EXNESS MT5 & TÍN HIỆU]</b> 📊
 ━━━━━━━━━━━━━━━━━━
 ⏱️ <i>Thời điểm tra cứu: {now_dt.strftime('%H:%M:%S %d/%m/%Y')}</i>
@@ -2310,22 +2358,25 @@ def handle_trade_summary(chat_id=None):
 • 🔥 <b>Tỷ lệ Thắng (Winrate): {all_stats['winrate']}%</b>
 • 💰 <b>Tổng PnL:</b> 🥇 Vàng: <b>{'+' if all_stats['pnl_gold'] >= 0 else ''}{all_stats['pnl_gold']:,.2f} Giá</b> | 👑 BTC: <b>{'+' if all_stats['pnl_btc'] >= 0 else ''}{all_stats['pnl_btc']:,.1f} USDT</b>
 ━━━━━━━━━━━━━━━━━━
-🏦 <b>2. KÈO ĐÃ VÀO TRÊN EXNESS MT5:</b>
+🧩 <b>2. TÁCH RIÊNG THEO TỪNG PHƯƠNG PHÁP TRADE:</b>
+{method_section}
+━━━━━━━━━━━━━━━━━━
+🏦 <b>3. KÈO ĐÃ VÀO TRÊN EXNESS MT5:</b>
 • Đang chạy: <b>{len(exness_active)} lệnh</b> | Đã đóng: <b>{exness_stats['total']} kèo</b>
 • 🟢 Thắng: <b>{exness_stats['wins']}</b> | 🛡️ BE: <b>{exness_stats['be']}</b> | 🔴 SL: <b>{exness_stats['losses']}</b> (Winrate: <b>{exness_stats['winrate']}%</b>)
 • 💵 <b>Lãi/Lỗ thực tế (USD):</b> <b>{'+' if exness_usd_total >= 0 else ''}${exness_usd_total:,.2f} USD</b>
 • 📊 PnL điểm: 🥇 Vàng: <b>{'+' if exness_stats['pnl_gold'] >= 0 else ''}{exness_stats['pnl_gold']:,.2f} Giá</b> | 👑 BTC: <b>{'+' if exness_stats['pnl_btc'] >= 0 else ''}{exness_stats['pnl_btc']:,.1f} USDT</b>
 ━━━━━━━━━━━━━━━━━━
-📡 <b>3. KÈO TỪ TÍN HIỆU (CHỈ BÁO TELEGRAM):</b>
+📡 <b>4. KÈO TỪ TÍN HIỆU (CHỈ BÁO TELEGRAM):</b>
 • Đang theo dõi: <b>{len(signal_active)} kèo</b> | Đã đóng: <b>{signal_stats['total']} kèo</b>
 • 🟢 Thắng: <b>{signal_stats['wins']}</b> | 🛡️ BE: <b>{signal_stats['be']}</b> | 🔴 SL: <b>{signal_stats['losses']}</b> (Winrate: <b>{signal_stats['winrate']}%</b>)
 • 📊 PnL điểm: 🥇 Vàng: <b>{'+' if signal_stats['pnl_gold'] >= 0 else ''}{signal_stats['pnl_gold']:,.2f} Giá</b> | 👑 BTC: <b>{'+' if signal_stats['pnl_btc'] >= 0 else ''}{signal_stats['pnl_btc']:,.1f} USDT</b>
 ━━━━━━━━━━━━━━━━━━
-📅 <b>4. HIỆU SUẤT 24 GIỜ & 7 NGÀY GẦN NHẤT:</b>
+📅 <b>5. HIỆU SUẤT 24 GIỜ & 7 NGÀY GẦN NHẤT:</b>
 • <b>24h:</b> {stats_24h['total']} kèo (Win: {stats_24h['wins']} | Loss: {stats_24h['losses']}) | Vàng: <b>{'+' if stats_24h['pnl_gold'] >= 0 else ''}{stats_24h['pnl_gold']:,.2f}</b> | BTC: <b>{'+' if stats_24h['pnl_btc'] >= 0 else ''}{stats_24h['pnl_btc']:,.1f}</b>
 • <b>7 ngày:</b> {stats_7d['total']} kèo (Win: {stats_7d['wins']} | Loss: {stats_7d['losses']}) | Vàng: <b>{'+' if stats_7d['pnl_gold'] >= 0 else ''}{stats_7d['pnl_gold']:,.2f}</b> | BTC: <b>{'+' if stats_7d['pnl_btc'] >= 0 else ''}{stats_7d['pnl_btc']:,.1f}</b>
 ━━━━━━━━━━━━━━━━━━
-📜 <b>5. DANH SÁCH 5 KÈO HOÀN TẤT GẦN NHẤT:</b>\n"""
+📜 <b>6. DANH SÁCH 5 KÈO HOÀN TẤT GẦN NHẤT:</b>\n"""
 
 
         if history:
