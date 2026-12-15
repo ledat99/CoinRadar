@@ -1902,38 +1902,8 @@ def handle_check_entry_setups(chat_id=None):
         ready_list = []
         wait_list = []
 
-        # 1. M5 SCALP (GOLD & BTC)
-        for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
-            has_act = any(t.get('symbol') == sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
-            try:
-                p = analyze_scalp_vp_plan(asset)
-            except Exception as e_p:
-                wait_list.append(f"• <b>M5 Scalp {asset}:</b> Lỗi lấy dữ liệu ({e_p})")
-                continue
-            if p and p.get('is_ready_to_enter'):
-                sig_s = 'LONG' if p['is_buy'] else 'SHORT'
-                h1_ctx = get_h1_trend_context(asset)
-                if h1_ctx and h1_ctx['adx'] >= 22 and sig_s != h1_ctx['trend']:
-                    wait_list.append(f"• <b>M5_SCALP {asset}:</b> Chặn cản tàu H1 ({sig_s} ngược H1 {h1_ctx['trend']}, ADX {h1_ctx['adx']:.1f})")
-                    continue
-                sl_d = abs(p['curr_p'] - p['sl']) or 1.0
-                tp2_est = round(p['curr_p'] + sl_d * 2.5, dec) if p['is_buy'] else round(p['curr_p'] - sl_d * 2.5, dec)
-                tp1_est = round(p['curr_p'] + sl_d * 1.2, dec) if p['is_buy'] else round(p['curr_p'] - sl_d * 1.2, dec)
-                rr_v = abs(tp2_est - p['curr_p']) / sl_d
-                blk = " ⚠️ <i>(Đang có lệnh M5 active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
-                ready_list.append(
-                    f"🟢 <b>[M5_SCALP - {asset}] {sig_s}</b>{blk}\n"
-                    f"   • Entry: <code>${p['curr_p']:,.{dec}f}</code> | SL: <code>${p['sl']:,.{dec}f}</code>\n"
-                    f"   • TP1: <code>${tp1_est:,.{dec}f}</code> | TP2: <code>${tp2_est:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
-                )
-            else:
-                reason = (p.get('defense_badge') if p else None) or "Chưa có tín hiệu từ chối vùng cản M5"
-                if has_act:
-                    reason = f"Đang giữ lệnh M5 active | {reason}"
-                wait_list.append(f"• <b>M5_SCALP {asset}:</b> {reason}")
-
-        # 2. MOMENTUM M5 (GOLD & BTC)
-        for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+        # 1. MOMENTUM M5 (CHỈ CHẠY VÀNG - ĐÃ TẮT BTC & M5_SCALP DO BACKTEST ÂM)
+        for asset, sym, dec in [('GOLD', 'XAUUSD', 2)]:
             has_act = any(t.get('symbol') == sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
             try:
                 mp = analyze_momentum_breakout_m5(asset)
@@ -6985,7 +6955,8 @@ def auto_diamond_alert_worker():
             has_active_gold_h1 = any(t.get('symbol') == 'XAUUSD' and t.get('system') == 'H1_MANU' for t in active_trades)
             has_active_btc_h1 = any(t.get('symbol') == 'BTCUSDT' and t.get('system') == 'H1_MANU' for t in active_trades)
 
-            if not has_active_gold_m5 and (now - LAST_ALERT_TIME.get('GOLD_SCALP', 0) > 900):
+            # Tắt M5_SCALP (âm trên Gold & nhiễu trên BTC) -> chỉ giữ MOMENTUM_M5 cho Vàng + các hệ thống M15/H4/D1
+            if False and not has_active_gold_m5 and (now - LAST_ALERT_TIME.get('GOLD_SCALP', 0) > 900):
                 p_gold_vp = analyze_scalp_vp_plan('GOLD')
                 if p_gold_vp and p_gold_vp.get('is_ready_to_enter') and p_gold_vp.get('dist_to_entry', 999) <= 5.0:
                     sig_g = 'LONG' if p_gold_vp['is_buy'] else 'SHORT'
@@ -7050,7 +7021,7 @@ def auto_diamond_alert_worker():
                     )
 
             # 8. QUÉT TỰ ĐỘNG BẮN KÈO SCALPING DAILY VOLUME PROFILE M5 (BITCOIN)
-            if not has_active_btc_m5 and (now - LAST_ALERT_TIME.get('BTC_SCALP', 0) > 900):
+            if False and not has_active_btc_m5 and (now - LAST_ALERT_TIME.get('BTC_SCALP', 0) > 900):
                 p_btc_vp = analyze_scalp_vp_plan('BTC')
                 if p_btc_vp and p_btc_vp.get('is_ready_to_enter') and p_btc_vp.get('dist_to_entry', 999) <= 250.0:
                     sig_b = 'LONG' if p_btc_vp['is_buy'] else 'SHORT'
@@ -7293,8 +7264,8 @@ def auto_diamond_alert_worker():
                             current_price=t_plan['curr_p'], system='THUAN_TRAN_M30'
                         )
 
-            # 11. HỆ THỐNG SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (MOMENTUM BREAKDOWN & BREAKOUT)
-            for m_asset, m_sym, m_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            # 11. HỆ THỐNG SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (CHỈ CHẠY VÀNG - ĐÃ TẮT BTC DO BACKTEST ÂM)
+            for m_asset, m_sym, m_dec in [('GOLD', 'XAUUSD', 2)]:
                 has_active_mom = any(t.get('symbol') == m_sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
                 if not has_active_mom and (now - LAST_ALERT_TIME.get(f'{m_asset}_MOMENTUM', 0) > 900):
                     m_plan = analyze_momentum_breakout_m5(m_asset)
