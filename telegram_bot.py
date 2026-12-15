@@ -6406,6 +6406,18 @@ def analyze_wyckoff_m15_plan(asset):
         swing_low = min(float(x[3]) for x in struct_bars)
         swing_high = max(float(x[2]) for x in struct_bars)
 
+        # Lọc đúng bản chất Wyckoff Sideway: ADX M15 < 25 và hộp 18 nến M15 đi ngang (biên độ <= 5.5x ATR14)
+        chrono_m15 = list(reversed(kl[1:]))
+        m15_h = [float(x[2]) for x in chrono_m15]
+        m15_l = [float(x[3]) for x in chrono_m15]
+        m15_c = [float(x[4]) for x in chrono_m15]
+        adx_m15 = float(_calc_adx_latest(m15_h, m15_l, m15_c, 14) or 0.0)
+        atr_m15 = sum(float(x[2]) - float(x[3]) for x in kl[1:15]) / 14.0
+        if adx_m15 >= 25.0:
+            return {'is_setup': False, 'reason': f'M15 đang có trend mạnh (ADX={adx_m15:.1f} >= 25), không phải sideway'}
+        if atr_m15 > 0 and (swing_high - swing_low) > 5.5 * atr_m15:
+            return {'is_setup': False, 'reason': f'Biên độ hộp M15 quá rộng (>{5.5}x ATR), chưa phải hộp sideway'}
+
         o1, h1, l1, cl1, v1 = float(c1[1]), float(c1[2]), float(c1[3]), float(c1[4]), float(c1[5])
         o2, h2, l2, cl2, v2 = float(c2[1]), float(c2[2]), float(c2[3]), float(c2[4]), float(c2[5])
         body1 = abs(cl1 - o1)
