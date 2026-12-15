@@ -454,8 +454,8 @@ def run_bridge():
                         comment = item.get('comment', 'CoinRadar')
                         sys_name_q = item.get('system', '')
 
-                        # Cho phép hệ thống M5, Wyckoff M15 và Madrid Ribbon Swing tự động vào MT5
-                        allowed_sys = {'M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'MADRID_H4', 'MADRID_D1'}
+                        # Cho phép hệ thống M5, Wyckoff M15, Breakout-Retest M15 và Madrid Ribbon Swing tự động vào MT5
+                        allowed_sys = {'M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'BREAKOUT_RETEST_M15', 'MADRID_H4', 'MADRID_D1'}
                         is_legacy_comment = any(tag in str(comment).upper() for tag in ['H1_MANU', 'FIBO', 'THUAN_TRAN'])
                         if (sys_name_q and sys_name_q not in allowed_sys) or is_legacy_comment:
                             print(f"ℹ️ [Bridge] Bỏ qua {item_id} ({sys_name_q or comment}) vì không nằm trong danh sách tự trade MT5!")

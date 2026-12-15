@@ -530,7 +530,7 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
 
     # BẮN LỆNH THẬT LÊN EXNESS MT5
     # Cho phép hệ thống M5 (M5_SCALP, MOMENTUM_M5) và Madrid Ribbon Swing (MADRID_H4, MADRID_D1) tự động vào lệnh trên Exness MT5!
-    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'MADRID_H4', 'MADRID_D1'}
+    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'BREAKOUT_RETEST_M15', 'MADRID_H4', 'MADRID_D1'}
     mt5_tp = 0.0 if system in ['MADRID_H4', 'MADRID_D1', 'MADRID_SWING'] else tp2
     placed_direct = False
     if system in MT5_AUTO_SYSTEMS:
@@ -2003,6 +2003,29 @@ def handle_check_entry_setups(chat_id=None):
                     reason = f"Đang giữ lệnh active | {reason}"
                 wait_list.append(f"• <b>WYCKOFF_M15 {asset}:</b> {reason}")
 
+        # 5. BREAKOUT-RETEST KEY VOLUME M15 (GOLD & BTC)
+        for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            has_act = any(t.get('symbol') == sym and t.get('system') == 'BREAKOUT_RETEST_M15' for t in active_trades)
+            try:
+                bp = analyze_breakout_retest_m15(asset)
+            except Exception as e_b:
+                wait_list.append(f"• <b>Breakout-Retest M15 {asset}:</b> Lỗi ({e_b})")
+                continue
+            if bp and bp.get('is_setup'):
+                rr_v = abs(bp['tp2'] - bp['curr_p']) / (bp['sl_dist'] or 1.0)
+                blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
+                ready_list.append(
+                    f"📐 <b>[BREAKOUT_RETEST_M15 - {asset}] {bp['signal']}</b>{blk}\n"
+                    f"   • Vùng KeyVol: <code>${bp['zone_bot']:,.{dec}f}–${bp['zone_top']:,.{dec}f}</code> (Cột Vol {bp['vol_mult']}x)\n"
+                    f"   • Entry: <code>${bp['curr_p']:,.{dec}f}</code> | SL: <code>${bp['sl']:,.{dec}f}</code>\n"
+                    f"   • TP1: <code>${bp['tp1']:,.{dec}f}</code> | TP2: <code>${bp['tp2']:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
+                )
+            else:
+                reason = (bp.get('reason') if bp else None) or "Chưa có retest + nến xác nhận tại vùng KeyVol M15"
+                if has_act:
+                    reason = f"Đang giữ lệnh active | {reason}"
+                wait_list.append(f"• <b>BREAKOUT_RETEST_M15 {asset}:</b> {reason}")
+
         if ready_list:
             lines.append("🔥 <b>KÈO ĐỦ ĐIỀU KIỆN VÀO NGAY:</b>")
             lines.extend(ready_list)
@@ -2339,6 +2362,7 @@ def handle_trade_summary(chat_id=None):
             'M5_SCALP': '🎯 Scalping M5 (Volume Profile)',
             'MOMENTUM_M5': '🌊 Momentum Đột Biến M5',
             'WYCKOFF_M15': '🎭 Wyckoff Spring/UTAD (M15)',
+            'BREAKOUT_RETEST_M15': '📐 Breakout-Retest KeyVol (M15)',
             'MADRID_H4': '🎀 Madrid Ribbon H4',
             'MADRID_D1': '📅 Madrid Ribbon D1',
             'MADRID_SWING': '🎀 Madrid Swing (Cũ)',
@@ -2347,7 +2371,7 @@ def handle_trade_summary(chat_id=None):
             'THUAN_TRAN_M30': '🥋 Thuận Trần M30',
             'H4_BREAKOUT': '⚡ H4 Lưỡng Lự',
         }
-        core_systems = ['M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'MADRID_H4', 'MADRID_D1']
+        core_systems = ['M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'BREAKOUT_RETEST_M15', 'MADRID_H4', 'MADRID_D1']
         all_sys_keys = list(core_systems)
         for t in (history + active):
             s_k = t.get('system', 'M5_SCALP')
@@ -6492,6 +6516,96 @@ def analyze_wyckoff_m15_plan(asset):
         return {'is_setup': False, 'reason': f'Lỗi Wyckoff M15: {e}'}
 
 
+def analyze_breakout_retest_m15(asset):
+    """
+    THUẬN XU HƯỚNG BREAKOUT - RETEST KHUNG M15 DỰA TRÊN CỘT VOLUME CỰC KỲ BẤT THƯỜNG (>= 2.0x):
+    1. Tìm cây nến M15 có cột Volume đột biến (>= 2.0x TB20) trong 4..35 nến trước -> tạo vùng Key Volume M15.
+    2. Thuận xu hướng M15 (EMA20 vs EMA50) và có lực sóng (ADX M15 >= 18).
+    3. Giá quay lại Retest vùng Key Volume đó và đóng nến M15 xác nhận bật tiếp diễn (không vào mù khi vừa chạm!).
+    """
+    try:
+        dec = 2 if asset == 'GOLD' else 1
+        if asset == 'GOLD':
+            kl = get_oanda_klines('15', 70)
+            buf, min_risk, tol = 0.8, 2.0, 1.5
+        else:
+            kl = get_binance_klines('BTCUSDT', '15m', 70)
+            buf, min_risk, tol = 40.0, 120.0, 80.0
+
+        if not kl or len(kl) < 58:
+            return {'is_setup': False, 'reason': 'Thiếu dữ liệu nến M15'}
+
+        chrono = list(reversed(kl[1:]))  # cũ -> mới, chỉ tính nến đã đóng
+        n = len(chrono)
+        o_arr = [float(x[1]) for x in chrono]
+        h_arr = [float(x[2]) for x in chrono]
+        l_arr = [float(x[3]) for x in chrono]
+        c_arr = [float(x[4]) for x in chrono]
+        v_arr = [float(x[5]) for x in chrono]
+
+        adx14 = float(_calc_adx_latest(h_arr, l_arr, c_arr, 14) or 0.0)
+        if adx14 < 18.0:
+            return {'is_setup': False, 'reason': f'M15 chưa đủ trend (ADX={adx14:.1f} < 18)'}
+
+        s_c = pd.Series(c_arr)
+        ema20 = float(s_c.ewm(span=20, adjust=False).mean().iloc[-1])
+        ema50 = float(s_c.ewm(span=50, adjust=False).mean().iloc[-1])
+        trend_up = ema20 > ema50
+        trend_dn = ema20 < ema50
+
+        o1, h1, l1, cl1 = o_arr[-1], h_arr[-1], l_arr[-1], c_arr[-1]
+        o2, h2, l2, cl2 = o_arr[-2], h_arr[-2], l_arr[-2], c_arr[-2]
+        curr_p = float(kl[0][4])
+
+        for k in range(n - 4, max(20, n - 36), -1):
+            avg_vk = sum(v_arr[k-20:k]) / 20.0
+            if avg_vk <= 0 or v_arr[k] < 2.0 * avg_vk:
+                continue
+            vol_mult = round(v_arr[k] / avg_vk, 2)
+            z_top = max(o_arr[k], c_arr[k])
+            z_bot = min(o_arr[k], c_arr[k])
+            if z_top == z_bot:
+                z_top, z_bot = h_arr[k], l_arr[k]
+
+            if trend_up and c_arr[k] > o_arr[k]:
+                touched = (min(l1, l2) <= z_top + tol) and (min(l1, l2) >= z_bot - tol * 2)
+                signal_ok = (cl1 > o1) and (cl1 > z_top or (cl1 > h2 and l1 <= z_top + tol)) and ((cl1 - o1) >= 0.4 * max(1e-9, h1 - l1))
+                if touched and signal_ok:
+                    sl = round(min(l1, l2) - buf, dec)
+                    sl_dist = abs(curr_p - sl)
+                    if sl_dist >= min_risk:
+                        return {
+                            'is_setup': True, 'asset': asset, 'signal': 'LONG',
+                            'zone_bot': round(z_bot, dec), 'zone_top': round(z_top, dec),
+                            'vol_mult': vol_mult, 'adx': round(adx14, 1),
+                            'curr_p': round(curr_p, dec), 'sl': sl,
+                            'tp1': round(curr_p + sl_dist * 1.5, dec),
+                            'tp2': round(curr_p + sl_dist * 3.0, dec),
+                            'sl_dist': round(sl_dist, dec),
+                        }
+
+            if trend_dn and c_arr[k] < o_arr[k]:
+                touched = (max(h1, h2) >= z_bot - tol) and (max(h1, h2) <= z_top + tol * 2)
+                signal_ok = (cl1 < o1) and (cl1 < z_bot or (cl1 < l2 and h1 >= z_bot - tol)) and ((o1 - cl1) >= 0.4 * max(1e-9, h1 - l1))
+                if touched and signal_ok:
+                    sl = round(max(h1, h2) + buf, dec)
+                    sl_dist = abs(sl - curr_p)
+                    if sl_dist >= min_risk:
+                        return {
+                            'is_setup': True, 'asset': asset, 'signal': 'SHORT',
+                            'zone_bot': round(z_bot, dec), 'zone_top': round(z_top, dec),
+                            'vol_mult': vol_mult, 'adx': round(adx14, 1),
+                            'curr_p': round(curr_p, dec), 'sl': sl,
+                            'tp1': round(curr_p - sl_dist * 1.5, dec),
+                            'tp2': round(curr_p - sl_dist * 3.0, dec),
+                            'sl_dist': round(sl_dist, dec),
+                        }
+
+        return {'is_setup': False, 'reason': f'Chưa có Retest + xác nhận đóng nến tại KeyVol M15 >=2.0x (ADX={adx14:.1f})'}
+    except Exception as e:
+        return {'is_setup': False, 'reason': f'Lỗi Breakout-Retest M15: {e}'}
+
+
 def analyze_momentum_breakout_m5(asset):
     """
     Hệ thống SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (Flash Crash & Breakout Hunter):
@@ -7227,6 +7341,38 @@ def auto_diamond_alert_worker():
                         if res_w:
                             send_telegram(msg_wyck)
                             LAST_ALERT_TIME[f'{w_asset}_WYCKOFF_M15'] = now
+
+            # 14. HỆ THỐNG THUẬN XU HƯỚNG BREAKOUT - RETEST KEY VOLUME M15 (CÓ TÍN HIỆU XÁC NHẬN MỚI VÀO)
+            for b_asset, b_sym, b_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+                has_active_br = any(t.get('symbol') == b_sym and t.get('system') == 'BREAKOUT_RETEST_M15' for t in active_trades)
+                if not has_active_br and (now - LAST_ALERT_TIME.get(f'{b_asset}_BR_RETEST_M15', 0) > 1800):
+                    b_plan = analyze_breakout_retest_m15(b_asset)
+                    if b_plan and b_plan.get('is_setup'):
+                        b_name = "🥇 VÀNG (XAUUSD)" if b_asset == 'GOLD' else "👑 BITCOIN (BTCUSDT)"
+                        b_sgn = "🟢 LONG (BREAKOUT-RETEST)" if b_plan['signal'] == 'LONG' else "🔴 SHORT (BREAKOUT-RETEST)"
+                        msg_br = (
+                            f"📐 <b>[BREAKOUT-RETEST KEY VOLUME M15 - {b_name}]</b> 📐\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"🧭 <b>Xu hướng M15:</b> Thuận EMA20/50 (ADX: <b>{b_plan['adx']}</b>)\n"
+                            f"📊 <b>Vùng Key Volume đột biến:</b> <code>${b_plan['zone_bot']:,.{b_dec}f} - ${b_plan['zone_top']:,.{b_dec}f}</code> (Vol <b>{b_plan['vol_mult']}x</b>)\n"
+                            f"✅ <b>Xác nhận:</b> Đã Retest vùng KeyVol và đóng nến M15 bật tiếp diễn!\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"🚀 <b>LỆNH VÀO NGAY (MARKET): {b_sgn}</b>\n"
+                            f"• 👉 <b>Entry:</b> <code>${b_plan['curr_p']:,.{b_dec}f}</code>\n"
+                            f"• 🛡️ <b>SL (Ngoài râu Retest):</b> <code>${b_plan['sl']:,.{b_dec}f}</code> (~{b_plan['sl_dist']:,.{b_dec}f})\n"
+                            f"• 🎯 <b>TP1 (1.5R - Chốt 50% & Dời BE):</b> <code>${b_plan['tp1']:,.{b_dec}f}</code>\n"
+                            f"• 🎯 <b>TP2 (3.0R - Gồng mục tiêu):</b> <code>${b_plan['tp2']:,.{b_dec}f}</code>"
+                        )
+                        res_b = record_new_vip_trade(
+                            asset=b_asset, symbol=b_sym, signal=b_plan['signal'],
+                            entry_price=b_plan['curr_p'], entry_stop=b_plan['curr_p'],
+                            sl=b_plan['sl'], tp1=b_plan['tp1'], tp2=b_plan['tp2'],
+                            sl_dist=b_plan['sl_dist'],
+                            current_price=b_plan['curr_p'], system='BREAKOUT_RETEST_M15'
+                        )
+                        if res_b:
+                            send_telegram(msg_br)
+                            LAST_ALERT_TIME[f'{b_asset}_BR_RETEST_M15'] = now
 
             # 12. QUÉT TỰ ĐỘNG 2 LUỒNG ĐỘC LẬP MADRID RIBBON: H4 & D1 (CHỐNG SIDEWAY - GỒNG KHÔNG GIỚI HẠN TP)
             for mr_asset, mr_sym, mr_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
