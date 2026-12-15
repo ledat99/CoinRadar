@@ -1902,29 +1902,7 @@ def handle_check_entry_setups(chat_id=None):
         ready_list = []
         wait_list = []
 
-        # 1. MOMENTUM M5 (CHỈ CHẠY VÀNG - ĐÃ TẮT BTC & M5_SCALP DO BACKTEST ÂM)
-        for asset, sym, dec in [('GOLD', 'XAUUSD', 2)]:
-            has_act = any(t.get('symbol') == sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
-            try:
-                mp = analyze_momentum_breakout_m5(asset)
-            except Exception as e_m:
-                wait_list.append(f"• <b>Momentum M5 {asset}:</b> Lỗi ({e_m})")
-                continue
-            if mp and mp.get('is_setup'):
-                rr_v = abs(mp['tp2'] - mp['curr_p']) / (mp['sl_dist'] or 1.0)
-                blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
-                ready_list.append(
-                    f"🌊 <b>[MOMENTUM_M5 - {asset}] {mp['signal']}</b>{blk}\n"
-                    f"   • Entry: <code>${mp['curr_p']:,.{dec}f}</code> | SL: <code>${mp['sl']:,.{dec}f}</code>\n"
-                    f"   • TP1: <code>${mp['tp1']:,.{dec}f}</code> | TP2: <code>${mp['tp2']:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
-                )
-            else:
-                reason = (mp.get('reason') if mp else None) or "Chưa có nến M5 bứt phá đỉnh/đáy 12 nến kèm Vol"
-                if has_act:
-                    reason = f"Đang giữ lệnh active | {reason}"
-                wait_list.append(f"• <b>MOMENTUM_M5 {asset}:</b> {reason}")
-
-        # 3. MADRID RIBBON H4 & D1 (GOLD & BTC)
+        # 1. MADRID RIBBON H4 & D1 (GOLD & BTC)
         for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
             try:
                 mr = analyze_madrid_ribbon_plan(asset)
@@ -6064,7 +6042,7 @@ Tài khoản của bạn hiện tại chưa được cấp quyền sử dụng h
                         set_bot_active_status(True)
                         msg_on = """🟢 <b>[TRẠNG THÁI BOT: ĐÃ BẬT HOẠT ĐỘNG TỰ ĐỘNG]</b>
 ━━━━━━━━━━━━━━━━━━
-⚡ Hệ thống đã kích hoạt lại chế độ tự động quét tín hiệu (M5 Scalp, Momentum M5, Madrid Ribbon H4/D1 - Vàng & BTC) và tự động quản lý lệnh theo quy tắc 2.5% Risk trên Exness MT5!
+⚡ Hệ thống đã kích hoạt lại chế độ tự động quét tín hiệu (Wyckoff M15, Breakout-Retest M15, Madrid Ribbon H4/D1 - Vàng & BTC) và tự động quản lý lệnh theo quy tắc 2.5% Risk trên Exness MT5!
 🚀 Chúc bạn giao dịch kỷ luật và gặt hái nhiều lợi nhuận!"""
                         send_telegram(msg_on, reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
@@ -7264,8 +7242,8 @@ def auto_diamond_alert_worker():
                             current_price=t_plan['curr_p'], system='THUAN_TRAN_M30'
                         )
 
-            # 11. HỆ THỐNG SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (CHỈ CHẠY VÀNG - ĐÃ TẮT BTC DO BACKTEST ÂM)
-            for m_asset, m_sym, m_dec in [('GOLD', 'XAUUSD', 2)]:
+            # 11. HỆ THỐNG SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (ĐÃ TẮT HOÀN TOÀN DO MAXDD M5 QUÁ CAO)
+            for m_asset, m_sym, m_dec in []:
                 has_active_mom = any(t.get('symbol') == m_sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
                 if not has_active_mom and (now - LAST_ALERT_TIME.get(f'{m_asset}_MOMENTUM', 0) > 900):
                     m_plan = analyze_momentum_breakout_m5(m_asset)
