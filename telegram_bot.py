@@ -2621,9 +2621,7 @@ def get_main_keyboard():
             [{"text": "🚨 ĐÓNG TOÀN BỘ LỆNH ĐANG CHẠY"}, {"text": "🗑️ Xoá Sạch Lịch Sử & Lệnh"}],
             [{"text": "💵 Xem Giá Live (Vàng/BTC/ETH)"}, {"text": "📊 Tổng Kết Kèo TP/SL"}],
             [{"text": "🥇 Phân Tích VÀNG (XAU)"}, {"text": "👑 Phân Tích BTC"}],
-            [{"text": "🎯 Scalping Volume Profile M5"}, {"text": "🧙‍♀️ Swing H1 Ma Nữ (Senpai Thành)"}],
-            [{"text": "🥋 Thuận Trần M30 (KeyZone & Div)"}, {"text": "📐 Fibo Sóng Hồi (H1)"}],
-            [{"text": "⚡ Tuyệt Chiêu H4 Lưỡng Lự"}, {"text": "🎀 Madrid Ribbon (Swing H4/D1)"}],
+            [{"text": "🎯 Scalping Volume Profile M5"}, {"text": "🎀 Madrid Ribbon (Swing H4/D1)"}],
             [{"text": "🔍 Kiểm Tra Lệnh & Báo Cáo Ngày"}, {"text": "🎯 Kiểm Tra Kèo Có Thể Vào"}],
             [{"text": "📊 Xuất File Excel"}, {"text": "⚙️ Menu Hỗ Trợ"}]
         ],
