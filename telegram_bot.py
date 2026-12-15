@@ -456,6 +456,9 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
             if existing_t.get('system') == system:
                 print(f"⛔ [TRÙNG LỆNH]: Bỏ qua vì đã có lệnh {system} {signal} đang chạy!")
                 return None
+            if system in ['M5_SCALP', 'MOMENTUM_M5'] and existing_t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5']:
+                print(f"⛔ [CHỐNG VÀO LẶP M5]: Bỏ qua {system} vì {asset} đã có 1 lệnh M5 ({existing_t.get('system')}) đang chạy!")
+                return None
 
     # B. Kiểm tra trực tiếp trên sàn Exness MT5 (live positions)
     acc_s = None
@@ -527,7 +530,7 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
 
     # BẮN LỆNH THẬT LÊN EXNESS MT5
     # Cho phép hệ thống M5 (M5_SCALP, MOMENTUM_M5) và Madrid Ribbon Swing (MADRID_H4, MADRID_D1) tự động vào lệnh trên Exness MT5!
-    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5', 'MADRID_H4', 'MADRID_D1'}
+    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'MADRID_H4', 'MADRID_D1'}
     mt5_tp = 0.0 if system in ['MADRID_H4', 'MADRID_D1', 'MADRID_SWING'] else tp2
     placed_direct = False
     if system in MT5_AUTO_SYSTEMS:
@@ -1901,30 +1904,37 @@ def handle_check_entry_setups(chat_id=None):
 
         # 1. M5 SCALP (GOLD & BTC)
         for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
-            has_act = any(t.get('symbol') == sym and t.get('system') == 'M5_SCALP' for t in active_trades)
+            has_act = any(t.get('symbol') == sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
             try:
                 p = analyze_scalp_vp_plan(asset)
             except Exception as e_p:
                 wait_list.append(f"• <b>M5 Scalp {asset}:</b> Lỗi lấy dữ liệu ({e_p})")
                 continue
-            if p and p.get('is_setup'):
+            if p and p.get('is_ready_to_enter'):
+                sig_s = 'LONG' if p['is_buy'] else 'SHORT'
+                h1_ctx = get_h1_trend_context(asset)
+                if h1_ctx and h1_ctx['adx'] >= 22 and sig_s != h1_ctx['trend']:
+                    wait_list.append(f"• <b>M5_SCALP {asset}:</b> Chặn cản tàu H1 ({sig_s} ngược H1 {h1_ctx['trend']}, ADX {h1_ctx['adx']:.1f})")
+                    continue
                 sl_d = abs(p['curr_p'] - p['sl']) or 1.0
-                rr_v = abs(p['tp2'] - p['curr_p']) / sl_d
-                blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
+                tp2_est = round(p['curr_p'] + sl_d * 2.5, dec) if p['is_buy'] else round(p['curr_p'] - sl_d * 2.5, dec)
+                tp1_est = round(p['curr_p'] + sl_d * 1.2, dec) if p['is_buy'] else round(p['curr_p'] - sl_d * 1.2, dec)
+                rr_v = abs(tp2_est - p['curr_p']) / sl_d
+                blk = " ⚠️ <i>(Đang có lệnh M5 active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
                 ready_list.append(
-                    f"🟢 <b>[M5_SCALP - {asset}] {p['signal']}</b>{blk}\n"
+                    f"🟢 <b>[M5_SCALP - {asset}] {sig_s}</b>{blk}\n"
                     f"   • Entry: <code>${p['curr_p']:,.{dec}f}</code> | SL: <code>${p['sl']:,.{dec}f}</code>\n"
-                    f"   • TP1: <code>${p['tp1']:,.{dec}f}</code> | TP2: <code>${p['tp2']:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
+                    f"   • TP1: <code>${tp1_est:,.{dec}f}</code> | TP2: <code>${tp2_est:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
                 )
             else:
                 reason = (p.get('defense_badge') if p else None) or "Chưa có tín hiệu từ chối vùng cản M5"
                 if has_act:
-                    reason = f"Đang giữ lệnh active | {reason}"
+                    reason = f"Đang giữ lệnh M5 active | {reason}"
                 wait_list.append(f"• <b>M5_SCALP {asset}:</b> {reason}")
 
         # 2. MOMENTUM M5 (GOLD & BTC)
         for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
-            has_act = any(t.get('symbol') == sym and t.get('system') == 'MOMENTUM_M5' for t in active_trades)
+            has_act = any(t.get('symbol') == sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
             try:
                 mp = analyze_momentum_breakout_m5(asset)
             except Exception as e_m:
@@ -1969,6 +1979,29 @@ def handle_check_entry_setups(chat_id=None):
                     if has_act:
                         reason = f"Đang giữ lệnh active | {reason}"
                     wait_list.append(f"• <b>{sys_code} {asset}:</b> {reason}")
+
+        # 4. WYCKOFF SPRING / UTAD M15 (GOLD & BTC)
+        for asset, sym, dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+            has_act = any(t.get('symbol') == sym and t.get('system') == 'WYCKOFF_M15' for t in active_trades)
+            try:
+                wp = analyze_wyckoff_m15_plan(asset)
+            except Exception as e_w:
+                wait_list.append(f"• <b>Wyckoff M15 {asset}:</b> Lỗi ({e_w})")
+                continue
+            if wp and wp.get('is_setup'):
+                rr_v = abs(wp['tp2'] - wp['curr_p']) / (wp['sl_dist'] or 1.0)
+                blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
+                ready_list.append(
+                    f"🎭 <b>[WYCKOFF_M15 - {asset}] {wp['signal']}</b>{blk}\n"
+                    f"   • Mẫu hình: {wp['pattern_name']} (Vol {wp['vol_mult']}x)\n"
+                    f"   • Entry: <code>${wp['curr_p']:,.{dec}f}</code> | SL: <code>${wp['sl']:,.{dec}f}</code>\n"
+                    f"   • TP1: <code>${wp['tp1']:,.{dec}f}</code> | TP2: <code>${wp['tp2']:,.{dec}f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
+                )
+            else:
+                reason = (wp.get('reason') if wp else None) or "Chưa có cú quét phá vỡ giả M15 kèm Volume lớn"
+                if has_act:
+                    reason = f"Đang giữ lệnh active | {reason}"
+                wait_list.append(f"• <b>WYCKOFF_M15 {asset}:</b> {reason}")
 
         if ready_list:
             lines.append("🔥 <b>KÈO ĐỦ ĐIỀU KIỆN VÀO NGAY:</b>")
@@ -2305,6 +2338,7 @@ def handle_trade_summary(chat_id=None):
         sys_labels = {
             'M5_SCALP': '🎯 Scalping M5 (Volume Profile)',
             'MOMENTUM_M5': '🌊 Momentum Đột Biến M5',
+            'WYCKOFF_M15': '🎭 Wyckoff Spring/UTAD (M15)',
             'MADRID_H4': '🎀 Madrid Ribbon H4',
             'MADRID_D1': '📅 Madrid Ribbon D1',
             'MADRID_SWING': '🎀 Madrid Swing (Cũ)',
@@ -2313,7 +2347,7 @@ def handle_trade_summary(chat_id=None):
             'THUAN_TRAN_M30': '🥋 Thuận Trần M30',
             'H4_BREAKOUT': '⚡ H4 Lưỡng Lự',
         }
-        core_systems = ['M5_SCALP', 'MOMENTUM_M5', 'MADRID_H4', 'MADRID_D1']
+        core_systems = ['M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'MADRID_H4', 'MADRID_D1']
         all_sys_keys = list(core_systems)
         for t in (history + active):
             s_k = t.get('system', 'M5_SCALP')
@@ -6312,6 +6346,140 @@ def handle_madrid_ribbon(chat_id=None):
     except Exception as ex:
         send_telegram(f"⚠️ Lỗi kiểm tra Madrid Ribbon: {ex}", reply_markup=get_main_keyboard(), target_chat_id=chat_id)
 
+def get_h1_trend_context(asset):
+    """Lấy xu hướng H1 (EMA20 vs EMA50) và ADX14 H1 để chống cản tàu & chống quét sideway."""
+    try:
+        if asset == 'GOLD':
+            kl = get_oanda_klines('60', 60)
+        else:
+            kl = get_binance_klines('BTCUSDT', '1h', 60)
+        if not kl or len(kl) < 52:
+            return None
+        chrono = list(reversed(kl))
+        highs = [float(x[2]) for x in chrono]
+        lows = [float(x[3]) for x in chrono]
+        closes = [float(x[4]) for x in chrono]
+        s_close = pd.Series(closes)
+        ema20 = float(s_close.ewm(span=20, adjust=False).mean().iloc[-2])
+        ema50 = float(s_close.ewm(span=50, adjust=False).mean().iloc[-2])
+        adx14 = float(_calc_adx_latest(highs[:-1], lows[:-1], closes[:-1], 14) or 0.0)
+        trend = 'LONG' if ema20 > ema50 else 'SHORT'
+        return {'trend': trend, 'adx': round(adx14, 1), 'ema20': ema20, 'ema50': ema50}
+    except Exception:
+        return None
+
+
+def analyze_wyckoff_m15_plan(asset):
+    """
+    WYCKOFF SPRING / UTAD KHUNG M15 (PHÁ VỠ GIẢ VÙNG ĐÁY/ĐỈNH M15 HOẶC OB H1 KÈM VOLUME LỚN):
+    - Spring (LONG): Giá chọc thủng đáy cấu trúc M15 (18 nến trước) trong 1-3 nến vừa qua,
+      sau đó nến M15 vừa đóng nhấn chìm tăng mạnh đóng cửa quay lên trên đáy cũ kèm Volume >= 1.5x TB20.
+    - UTAD (SHORT): Giá chọc vượt đỉnh cấu trúc M15 trong 1-3 nến vừa qua,
+      sau đó nến M15 vừa đóng nhấn chìm giảm mạnh đóng cửa sập xuống dưới đỉnh cũ kèm Volume >= 1.5x TB20.
+    """
+    try:
+        dec = 2 if asset == 'GOLD' else 1
+        if asset == 'GOLD':
+            kl = get_oanda_klines('15', 50)
+            buf = 0.8
+            min_risk = 2.0
+        else:
+            kl = get_binance_klines('BTCUSDT', '15m', 50)
+            buf = 40.0
+            min_risk = 120.0
+
+        if not kl or len(kl) < 30:
+            return {'is_setup': False, 'reason': 'Thiếu dữ liệu nến M15'}
+
+        # kl[0] đang chạy; kl[1] vừa đóng; kl[2], kl[3] là 2 nến trước đó
+        c1 = kl[1]
+        c2 = kl[2]
+        sweep_window = kl[1:4]   # 1-3 nến gần nhất vừa đóng
+        struct_bars = kl[4:22]   # 18 nến M15 làm vùng đáy/đỉnh cấu trúc trước cú quét
+        vol_bars = kl[2:22]
+
+        avg_vol = sum(float(x[5]) for x in vol_bars) / len(vol_bars)
+        avg_body = sum(abs(float(x[4]) - float(x[1])) for x in struct_bars) / len(struct_bars)
+        if avg_vol <= 0 or avg_body <= 0:
+            return {'is_setup': False, 'reason': 'Dữ liệu Volume M15 bằng 0'}
+
+        swing_low = min(float(x[3]) for x in struct_bars)
+        swing_high = max(float(x[2]) for x in struct_bars)
+
+        o1, h1, l1, cl1, v1 = float(c1[1]), float(c1[2]), float(c1[3]), float(c1[4]), float(c1[5])
+        o2, h2, l2, cl2, v2 = float(c2[1]), float(c2[2]), float(c2[3]), float(c2[4]), float(c2[5])
+        body1 = abs(cl1 - o1)
+        curr_p = float(kl[0][4])
+
+        max_sweep_vol = max(float(x[5]) for x in sweep_window)
+        vol_mult = round(max_sweep_vol / avg_vol, 2)
+
+        # Kiểm tra hợp lưu OB H1 (nếu có)
+        ob_note = "Cấu trúc M15"
+        try:
+            h1_plan = calculate_gold_h4_plan() if asset == 'GOLD' else calculate_btc_h4_plan()
+            if h1_plan:
+                tol = 6.0 if asset == 'GOLD' else 350.0
+                if swing_low <= h1_plan.get('bull_ob_top', 0) + tol and swing_low >= h1_plan.get('bull_ob_bot', 0) - tol:
+                    ob_note = "Hợp lưu Bullish OB H1 + Đáy M15"
+                elif swing_high >= h1_plan.get('b_ob_bot', 9999999) - tol and swing_high <= h1_plan.get('b_ob_top', 0) + tol:
+                    ob_note = "Hợp lưu Bearish OB H1 + Đỉnh M15"
+        except Exception:
+            pass
+
+        # 1. WYCKOFF SPRING (LONG)
+        lowest_sweep = min(float(x[3]) for x in sweep_window)
+        did_sweep_low = lowest_sweep < swing_low
+        is_bull_engulf = (cl1 > o1) and (cl1 > swing_low) and (body1 >= 1.0 * avg_body or (cl2 < o2 and cl1 >= max(o2, h2 * 0.5 + l2 * 0.5)))
+        if did_sweep_low and is_bull_engulf and vol_mult >= 1.5:
+            sl = round(lowest_sweep - buf, dec)
+            sl_dist = abs(curr_p - sl)
+            if sl_dist >= min_risk:
+                return {
+                    'is_setup': True,
+                    'asset': asset,
+                    'signal': 'LONG',
+                    'pattern_name': 'Wyckoff Spring (Phá vỡ giả đáy M15)',
+                    'ob_note': ob_note,
+                    'level': round(swing_low, dec),
+                    'sweep_lvl': round(lowest_sweep, dec),
+                    'curr_p': round(curr_p, dec),
+                    'sl': sl,
+                    'tp1': round(curr_p + sl_dist * 1.5, dec),
+                    'tp2': round(curr_p + sl_dist * 3.0, dec),
+                    'sl_dist': round(sl_dist, dec),
+                    'vol_mult': vol_mult,
+                }
+
+        # 2. WYCKOFF UTAD (SHORT)
+        highest_sweep = max(float(x[2]) for x in sweep_window)
+        did_sweep_high = highest_sweep > swing_high
+        is_bear_engulf = (cl1 < o1) and (cl1 < swing_high) and (body1 >= 1.0 * avg_body or (cl2 > o2 and cl1 <= min(o2, l2 * 0.5 + h2 * 0.5)))
+        if did_sweep_high and is_bear_engulf and vol_mult >= 1.5:
+            sl = round(highest_sweep + buf, dec)
+            sl_dist = abs(sl - curr_p)
+            if sl_dist >= min_risk:
+                return {
+                    'is_setup': True,
+                    'asset': asset,
+                    'signal': 'SHORT',
+                    'pattern_name': 'Wyckoff UTAD (Phá vỡ giả đỉnh M15)',
+                    'ob_note': ob_note,
+                    'level': round(swing_high, dec),
+                    'sweep_lvl': round(highest_sweep, dec),
+                    'curr_p': round(curr_p, dec),
+                    'sl': sl,
+                    'tp1': round(curr_p - sl_dist * 1.5, dec),
+                    'tp2': round(curr_p - sl_dist * 3.0, dec),
+                    'sl_dist': round(sl_dist, dec),
+                    'vol_mult': vol_mult,
+                }
+
+        return {'is_setup': False, 'reason': f'Chưa có Spring/UTAD M15 kèm Vol >=1.5x (Vol max {vol_mult}x)'}
+    except Exception as e:
+        return {'is_setup': False, 'reason': f'Lỗi Wyckoff M15: {e}'}
+
+
 def analyze_momentum_breakout_m5(asset):
     """
     Hệ thống SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (Flash Crash & Breakout Hunter):
@@ -6362,7 +6530,7 @@ def analyze_momentum_breakout_m5(asset):
         is_super_disp = (body1 >= 2.2 * avg_body) and (ratio >= 0.75) and (rng1 <= 4.5 * avg_rng)
         is_vol_disp = (body1 >= 1.5 * avg_body) and (ratio >= 0.55) and (v1 >= 1.4 * avg_vol) and (rng1 <= 4.5 * avg_rng)
         if not (is_super_disp or is_vol_disp):
-            return None
+            return {'is_setup': False, 'reason': 'Chưa có nến M5 xung lực kèm Volume'}
 
         curr_p = float(klines[0][4])
         trigger_tag = "SIÊU XUNG LỰC ĐẶC THÂN (SUPER DISPLACEMENT)" if is_super_disp else "XUNG LỰC KÈM ĐỘT BIẾN VOLUME"
@@ -6388,7 +6556,15 @@ def analyze_momentum_breakout_m5(asset):
             tp2 = round(curr_p + sl_dist * 2.5, dec)
             break_lvl = high12
         else:
-            return None
+            return {'is_setup': False, 'reason': 'Nến M5 chưa phá đỉnh/đáy 12 nến'}
+
+        # LỌC CHỐNG SIDEWAY & CẢN TÀU: Bắt buộc ADX H1 >= 20 và thuận xu hướng H1 (EMA20 vs EMA50)
+        h1_ctx = get_h1_trend_context(asset)
+        if h1_ctx:
+            if h1_ctx['adx'] < 20.0:
+                return {'is_setup': False, 'reason': f"Thị trường sideway (ADX H1={h1_ctx['adx']} < 20)"}
+            if signal != h1_ctx['trend']:
+                return {'is_setup': False, 'reason': f"Ngược xu hướng H1 ({signal} vs H1 {h1_ctx['trend']})"}
 
         return {
             'is_setup': True,
@@ -6658,13 +6834,19 @@ def auto_diamond_alert_worker():
                     )
 
             # 7. QUÉT TỰ ĐỘNG BẮN KÈO SCALPING DAILY VOLUME PROFILE M5 (VÀNG OANDA)
-            has_active_gold_m5 = any(t.get('symbol') == 'XAUUSD' and t.get('system', 'M5_SCALP') == 'M5_SCALP' for t in active_trades)
-            has_active_btc_m5 = any(t.get('symbol') == 'BTCUSDT' and t.get('system', 'M5_SCALP') == 'M5_SCALP' for t in active_trades)
+            has_active_gold_m5 = any(t.get('symbol') == 'XAUUSD' and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
+            has_active_btc_m5 = any(t.get('symbol') == 'BTCUSDT' and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
             has_active_gold_h1 = any(t.get('symbol') == 'XAUUSD' and t.get('system') == 'H1_MANU' for t in active_trades)
             has_active_btc_h1 = any(t.get('symbol') == 'BTCUSDT' and t.get('system') == 'H1_MANU' for t in active_trades)
 
             if not has_active_gold_m5 and (now - LAST_ALERT_TIME.get('GOLD_SCALP', 0) > 900):
                 p_gold_vp = analyze_scalp_vp_plan('GOLD')
+                if p_gold_vp and p_gold_vp.get('is_ready_to_enter') and p_gold_vp.get('dist_to_entry', 999) <= 5.0:
+                    sig_g = 'LONG' if p_gold_vp['is_buy'] else 'SHORT'
+                    h1_ctx_g = get_h1_trend_context('GOLD')
+                    if h1_ctx_g and h1_ctx_g['adx'] >= 22.0 and sig_g != h1_ctx_g['trend']:
+                        print(f"🛡️ [CHẶN CẢN TÀU M5_SCALP GOLD]: {sig_g} ngược H1 {h1_ctx_g['trend']} (ADX={h1_ctx_g['adx']})")
+                        p_gold_vp = None
                 if p_gold_vp and p_gold_vp.get('is_ready_to_enter') and p_gold_vp.get('dist_to_entry', 999) <= 5.0:
                     price_gold = p_gold_vp['curr_p']
                     entry_g = price_gold # Khớp Market tức thì!
@@ -6724,6 +6906,12 @@ def auto_diamond_alert_worker():
             # 8. QUÉT TỰ ĐỘNG BẮN KÈO SCALPING DAILY VOLUME PROFILE M5 (BITCOIN)
             if not has_active_btc_m5 and (now - LAST_ALERT_TIME.get('BTC_SCALP', 0) > 900):
                 p_btc_vp = analyze_scalp_vp_plan('BTC')
+                if p_btc_vp and p_btc_vp.get('is_ready_to_enter') and p_btc_vp.get('dist_to_entry', 999) <= 250.0:
+                    sig_b = 'LONG' if p_btc_vp['is_buy'] else 'SHORT'
+                    h1_ctx_b = get_h1_trend_context('BTC')
+                    if h1_ctx_b and h1_ctx_b['adx'] >= 22.0 and sig_b != h1_ctx_b['trend']:
+                        print(f"🛡️ [CHẶN CẢN TÀU M5_SCALP BTC]: {sig_b} ngược H1 {h1_ctx_b['trend']} (ADX={h1_ctx_b['adx']})")
+                        p_btc_vp = None
                 if p_btc_vp and p_btc_vp.get('is_ready_to_enter') and p_btc_vp.get('dist_to_entry', 999) <= 250.0:
                     price_btc = p_btc_vp['curr_p']
                     entry_b = price_btc # Khớp Market tức thì!
@@ -6961,7 +7149,7 @@ def auto_diamond_alert_worker():
 
             # 11. HỆ THỐNG SĂN SÓNG SẬP / BỨT PHÁ ĐỘT BIẾN M5 (MOMENTUM BREAKDOWN & BREAKOUT)
             for m_asset, m_sym, m_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
-                has_active_mom = any(t.get('symbol') == m_sym and t.get('system') == 'MOMENTUM_M5' for t in active_trades)
+                has_active_mom = any(t.get('symbol') == m_sym and t.get('system', 'M5_SCALP') in ['M5_SCALP', 'MOMENTUM_M5'] for t in active_trades)
                 if not has_active_mom and (now - LAST_ALERT_TIME.get(f'{m_asset}_MOMENTUM', 0) > 900):
                     m_plan = analyze_momentum_breakout_m5(m_asset)
                     if m_plan and m_plan.get('is_setup'):
@@ -6993,6 +7181,40 @@ def auto_diamond_alert_worker():
                         if res_t:
                             send_telegram(msg_mom)
                             LAST_ALERT_TIME[f'{m_asset}_MOMENTUM'] = now
+
+            # 13. HỆ THỐNG WYCKOFF SPRING / UTAD KHUNG M15 (PHÁ VỠ GIẢ OB H1 / ĐÁY ĐỈNH M15 KÈM VOLUME LỚN)
+            for w_asset, w_sym, w_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
+                has_active_wyck = any(t.get('symbol') == w_sym and t.get('system') == 'WYCKOFF_M15' for t in active_trades)
+                if not has_active_wyck and (now - LAST_ALERT_TIME.get(f'{w_asset}_WYCKOFF_M15', 0) > 1800):
+                    w_plan = analyze_wyckoff_m15_plan(w_asset)
+                    if w_plan and w_plan.get('is_setup'):
+                        w_name = "🥇 VÀNG (XAUUSD)" if w_asset == 'GOLD' else "👑 BITCOIN (BTCUSDT)"
+                        w_sgn = "🟢 LONG (WYCKOFF SPRING)" if w_plan['signal'] == 'LONG' else "🔴 SHORT (WYCKOFF UTAD)"
+                        msg_wyck = (
+                            f"🎭 <b>[WYCKOFF M15: PHÁ VỠ GIẢ KÈM VOLUME LỚN - {w_name}]</b> 🎭\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"⚡ <b>Mẫu hình:</b> <b>{w_plan['pattern_name']}</b>\n"
+                            f"🧱 <b>Vùng thanh khoản:</b> {w_plan['ob_note']} (Mốc: <code>${w_plan['level']:,.{w_dec}f}</code> | Quét tới: <code>${w_plan['sweep_lvl']:,.{w_dec}f}</code>)\n"
+                            f"📊 <b>Volume xác nhận:</b> Gấp <b>{w_plan['vol_mult']}x</b> trung bình 20 nến M15\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"🚀 <b>LỆNH VÀO NGAY (MARKET): {w_sgn}</b>\n"
+                            f"• 👉 <b>Entry:</b> <code>${w_plan['curr_p']:,.{w_dec}f}</code>\n"
+                            f"• 🛡️ <b>SL (Ngoài râu quét):</b> <code>${w_plan['sl']:,.{w_dec}f}</code> (~{w_plan['sl_dist']:,.{w_dec}f})\n"
+                            f"• 🎯 <b>TP1 (1.5R - Chốt 50% & Dời BE):</b> <code>${w_plan['tp1']:,.{w_dec}f}</code>\n"
+                            f"• 🎯 <b>TP2 (3.0R - Gồng mục tiêu):</b> <code>${w_plan['tp2']:,.{w_dec}f}</code>\n"
+                            f"━━━━━━━━━━━━━━━━━━\n"
+                            f"💡 <i>Cá mập quét thanh khoản rồi nhấn chìm đảo chiều kèm Volume lớn!</i>"
+                        )
+                        res_w = record_new_vip_trade(
+                            asset=w_asset, symbol=w_sym, signal=w_plan['signal'],
+                            entry_price=w_plan['curr_p'], entry_stop=w_plan['curr_p'],
+                            sl=w_plan['sl'], tp1=w_plan['tp1'], tp2=w_plan['tp2'],
+                            sl_dist=w_plan['sl_dist'],
+                            current_price=w_plan['curr_p'], system='WYCKOFF_M15'
+                        )
+                        if res_w:
+                            send_telegram(msg_wyck)
+                            LAST_ALERT_TIME[f'{w_asset}_WYCKOFF_M15'] = now
 
             # 12. QUÉT TỰ ĐỘNG 2 LUỒNG ĐỘC LẬP MADRID RIBBON: H4 & D1 (CHỐNG SIDEWAY - GỒNG KHÔNG GIỚI HẠN TP)
             for mr_asset, mr_sym, mr_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
