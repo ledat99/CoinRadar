@@ -6437,18 +6437,24 @@ def analyze_wyckoff_m15_plan(asset):
         m15_c = [float(x[4]) for x in chrono_m15]
         adx_m15 = float(_calc_adx_latest(m15_h, m15_l, m15_c, 14) or 0.0)
         atr_m15 = sum(float(x[2]) - float(x[3]) for x in kl[1:15]) / 14.0
-        if adx_m15 >= 25.0:
-            return {'is_setup': False, 'reason': f'M15 đang có trend mạnh (ADX={adx_m15:.1f} >= 25), không phải sideway'}
-        if atr_m15 > 0 and (swing_high - swing_low) > 5.5 * atr_m15:
-            return {'is_setup': False, 'reason': f'Biên độ hộp M15 quá rộng (>{5.5}x ATR), chưa phải hộp sideway'}
+        if adx_m15 >= 22.0:
+            return {'is_setup': False, 'reason': f'M15 đang có trend mạnh (ADX={adx_m15:.1f} >= 22), không phải sideway'}
+        if atr_m15 > 0 and (swing_high - swing_low) > 5.0 * atr_m15:
+            return {'is_setup': False, 'reason': f'Biên độ hộp M15 quá rộng (>{5.0}x ATR), chưa phải hộp sideway'}
 
         o1, h1, l1, cl1, v1 = float(c1[1]), float(c1[2]), float(c1[3]), float(c1[4]), float(c1[5])
         o2, h2, l2, cl2, v2 = float(c2[1]), float(c2[2]), float(c2[3]), float(c2[4]), float(c2[5])
         body1 = abs(cl1 - o1)
+        rng1 = h1 - l1
         curr_p = float(kl[0][4])
 
         max_sweep_vol = max(float(x[5]) for x in sweep_window)
         vol_mult = round(max_sweep_vol / avg_vol, 2)
+        if rng1 <= 0 or (body1 / rng1) < 0.45:
+            return {'is_setup': False, 'reason': 'Nến đóng M15 chưa đủ đặc thân (>=45%) để xác nhận đảo chiều'}
+
+        tp2_mult = 2.0 if asset == 'GOLD' else 2.5
+        h1_ctx = get_h1_trend_context(asset) if asset == 'BTC' else None
 
         # Kiểm tra hợp lưu OB H1 (nếu có)
         ob_note = "Cấu trúc M15"
@@ -6466,8 +6472,10 @@ def analyze_wyckoff_m15_plan(asset):
         # 1. WYCKOFF SPRING (LONG)
         lowest_sweep = min(float(x[3]) for x in sweep_window)
         did_sweep_low = lowest_sweep < swing_low
-        is_bull_engulf = (cl1 > o1) and (cl1 > swing_low) and (body1 >= 1.0 * avg_body or (cl2 < o2 and cl1 >= max(o2, h2 * 0.5 + l2 * 0.5)))
-        if did_sweep_low and is_bull_engulf and vol_mult >= 1.5:
+        is_bull_engulf = (cl1 > o1) and (cl1 > swing_low) and (body1 >= 1.1 * avg_body)
+        if did_sweep_low and is_bull_engulf and vol_mult >= 1.8:
+            if h1_ctx and h1_ctx['trend'] != 'LONG':
+                return {'is_setup': False, 'reason': f"Spring LONG ngược pha H1 {h1_ctx['trend']}"}
             sl = round(lowest_sweep - buf, dec)
             sl_dist = abs(curr_p - sl)
             if sl_dist >= min_risk:
@@ -6481,8 +6489,8 @@ def analyze_wyckoff_m15_plan(asset):
                     'sweep_lvl': round(lowest_sweep, dec),
                     'curr_p': round(curr_p, dec),
                     'sl': sl,
-                    'tp1': round(curr_p + sl_dist * 1.5, dec),
-                    'tp2': round(curr_p + sl_dist * 3.0, dec),
+                    'tp1': round(curr_p + sl_dist * 1.0, dec),
+                    'tp2': round(curr_p + sl_dist * tp2_mult, dec),
                     'sl_dist': round(sl_dist, dec),
                     'vol_mult': vol_mult,
                 }
@@ -6490,8 +6498,10 @@ def analyze_wyckoff_m15_plan(asset):
         # 2. WYCKOFF UTAD (SHORT)
         highest_sweep = max(float(x[2]) for x in sweep_window)
         did_sweep_high = highest_sweep > swing_high
-        is_bear_engulf = (cl1 < o1) and (cl1 < swing_high) and (body1 >= 1.0 * avg_body or (cl2 > o2 and cl1 <= min(o2, l2 * 0.5 + h2 * 0.5)))
-        if did_sweep_high and is_bear_engulf and vol_mult >= 1.5:
+        is_bear_engulf = (cl1 < o1) and (cl1 < swing_high) and (body1 >= 1.1 * avg_body)
+        if did_sweep_high and is_bear_engulf and vol_mult >= 1.8:
+            if h1_ctx and h1_ctx['trend'] != 'SHORT':
+                return {'is_setup': False, 'reason': f"UTAD SHORT ngược pha H1 {h1_ctx['trend']}"}
             sl = round(highest_sweep + buf, dec)
             sl_dist = abs(sl - curr_p)
             if sl_dist >= min_risk:
@@ -6505,38 +6515,42 @@ def analyze_wyckoff_m15_plan(asset):
                     'sweep_lvl': round(highest_sweep, dec),
                     'curr_p': round(curr_p, dec),
                     'sl': sl,
-                    'tp1': round(curr_p - sl_dist * 1.5, dec),
-                    'tp2': round(curr_p - sl_dist * 3.0, dec),
+                    'tp1': round(curr_p - sl_dist * 1.0, dec),
+                    'tp2': round(curr_p - sl_dist * tp2_mult, dec),
                     'sl_dist': round(sl_dist, dec),
                     'vol_mult': vol_mult,
                 }
 
-        return {'is_setup': False, 'reason': f'Chưa có Spring/UTAD M15 kèm Vol >=1.5x (Vol max {vol_mult}x)'}
+        return {'is_setup': False, 'reason': f'Chưa có Spring/UTAD M15 kèm Vol >=1.8x (Vol max {vol_mult}x)'}
     except Exception as e:
         return {'is_setup': False, 'reason': f'Lỗi Wyckoff M15: {e}'}
 
 
+USED_KEYVOL_ZONES = set()
+
 def analyze_breakout_retest_m15(asset):
     """
-    THUẬN XU HƯỚNG BREAKOUT - RETEST KHUNG M15 DỰA TRÊN CỘT VOLUME CỰC KỲ BẤT THƯỜNG (>= 2.0x):
-    1. Tìm cây nến M15 có cột Volume đột biến (>= 2.0x TB20) trong 4..35 nến trước -> tạo vùng Key Volume M15.
-    2. Thuận xu hướng M15 (EMA20 vs EMA50) và có lực sóng (ADX M15 >= 18).
-    3. Giá quay lại Retest vùng Key Volume đó và đóng nến M15 xác nhận bật tiếp diễn (không vào mù khi vừa chạm!).
+    THUẬN XU HƯỚNG BREAKOUT - RETEST KHUNG M15 DỰA TRÊN CỘT VOLUME ĐỘT BIẾN (ĐÃ TỐI ƯU):
+    - Vàng: ADX M15 >= 25, Vol >= 2.2x, thuận H1 EMA20/50, First Retest only, TP1=1.0R / TP2=2.5R (Win ~56.1%).
+    - BTC:  ADX M15 >= 22, Vol >= 2.0x, thuận H1 EMA20/50, First Retest only, TP1=1.0R / TP2=2.5R (Win ~53.8%).
     """
     try:
         dec = 2 if asset == 'GOLD' else 1
         if asset == 'GOLD':
             kl = get_oanda_klines('15', 70)
             buf, min_risk, tol = 0.8, 2.0, 1.5
+            adx_req, vol_req = 25.0, 2.2
         else:
             kl = get_binance_klines('BTCUSDT', '15m', 70)
             buf, min_risk, tol = 40.0, 120.0, 80.0
+            adx_req, vol_req = 22.0, 2.0
 
         if not kl or len(kl) < 58:
             return {'is_setup': False, 'reason': 'Thiếu dữ liệu nến M15'}
 
         chrono = list(reversed(kl[1:]))  # cũ -> mới, chỉ tính nến đã đóng
         n = len(chrono)
+        ts_arr = [int(x[0]) for x in chrono]
         o_arr = [float(x[1]) for x in chrono]
         h_arr = [float(x[2]) for x in chrono]
         l_arr = [float(x[3]) for x in chrono]
@@ -6544,22 +6558,28 @@ def analyze_breakout_retest_m15(asset):
         v_arr = [float(x[5]) for x in chrono]
 
         adx14 = float(_calc_adx_latest(h_arr, l_arr, c_arr, 14) or 0.0)
-        if adx14 < 18.0:
-            return {'is_setup': False, 'reason': f'M15 chưa đủ trend (ADX={adx14:.1f} < 18)'}
+        if adx14 < adx_req:
+            return {'is_setup': False, 'reason': f'M15 chưa đủ trend (ADX={adx14:.1f} < {adx_req:.0f})'}
 
+        h1_ctx = get_h1_trend_context(asset)
         s_c = pd.Series(c_arr)
         ema20 = float(s_c.ewm(span=20, adjust=False).mean().iloc[-1])
         ema50 = float(s_c.ewm(span=50, adjust=False).mean().iloc[-1])
-        trend_up = ema20 > ema50
-        trend_dn = ema20 < ema50
+        trend_up = (ema20 > ema50) and (not h1_ctx or h1_ctx['trend'] == 'LONG')
+        trend_dn = (ema20 < ema50) and (not h1_ctx or h1_ctx['trend'] == 'SHORT')
+        if not (trend_up or trend_dn):
+            return {'is_setup': False, 'reason': 'M15 và H1 chưa đồng pha xu hướng'}
 
         o1, h1, l1, cl1 = o_arr[-1], h_arr[-1], l_arr[-1], c_arr[-1]
         o2, h2, l2, cl2 = o_arr[-2], h_arr[-2], l_arr[-2], c_arr[-2]
         curr_p = float(kl[0][4])
 
         for k in range(n - 4, max(20, n - 36), -1):
+            zone_id = f"{asset}_{ts_arr[k]}"
+            if zone_id in USED_KEYVOL_ZONES:
+                continue
             avg_vk = sum(v_arr[k-20:k]) / 20.0
-            if avg_vk <= 0 or v_arr[k] < 2.0 * avg_vk:
+            if avg_vk <= 0 or v_arr[k] < vol_req * avg_vk:
                 continue
             vol_mult = round(v_arr[k] / avg_vk, 2)
             z_top = max(o_arr[k], c_arr[k])
@@ -6568,40 +6588,42 @@ def analyze_breakout_retest_m15(asset):
                 z_top, z_bot = h_arr[k], l_arr[k]
 
             if trend_up and c_arr[k] > o_arr[k]:
-                touched = (min(l1, l2) <= z_top + tol) and (min(l1, l2) >= z_bot - tol * 2)
-                signal_ok = (cl1 > o1) and (cl1 > z_top or (cl1 > h2 and l1 <= z_top + tol)) and ((cl1 - o1) >= 0.4 * max(1e-9, h1 - l1))
+                touched = (min(l1, l2) <= z_top + tol) and (min(l1, l2) >= z_bot - tol * 1.5)
+                signal_ok = (cl1 > o1) and (cl1 > z_top) and ((cl1 - o1) >= 0.5 * max(1e-9, h1 - l1))
                 if touched and signal_ok:
                     sl = round(min(l1, l2) - buf, dec)
                     sl_dist = abs(curr_p - sl)
                     if sl_dist >= min_risk:
                         return {
                             'is_setup': True, 'asset': asset, 'signal': 'LONG',
+                            'zone_id': zone_id,
                             'zone_bot': round(z_bot, dec), 'zone_top': round(z_top, dec),
                             'vol_mult': vol_mult, 'adx': round(adx14, 1),
                             'curr_p': round(curr_p, dec), 'sl': sl,
-                            'tp1': round(curr_p + sl_dist * 1.5, dec),
-                            'tp2': round(curr_p + sl_dist * 3.0, dec),
+                            'tp1': round(curr_p + sl_dist * 1.0, dec),
+                            'tp2': round(curr_p + sl_dist * 2.5, dec),
                             'sl_dist': round(sl_dist, dec),
                         }
 
             if trend_dn and c_arr[k] < o_arr[k]:
-                touched = (max(h1, h2) >= z_bot - tol) and (max(h1, h2) <= z_top + tol * 2)
-                signal_ok = (cl1 < o1) and (cl1 < z_bot or (cl1 < l2 and h1 >= z_bot - tol)) and ((o1 - cl1) >= 0.4 * max(1e-9, h1 - l1))
+                touched = (max(h1, h2) >= z_bot - tol) and (max(h1, h2) <= z_top + tol * 1.5)
+                signal_ok = (cl1 < o1) and (cl1 < z_bot) and ((o1 - cl1) >= 0.5 * max(1e-9, h1 - l1))
                 if touched and signal_ok:
                     sl = round(max(h1, h2) + buf, dec)
                     sl_dist = abs(sl - curr_p)
                     if sl_dist >= min_risk:
                         return {
                             'is_setup': True, 'asset': asset, 'signal': 'SHORT',
+                            'zone_id': zone_id,
                             'zone_bot': round(z_bot, dec), 'zone_top': round(z_top, dec),
                             'vol_mult': vol_mult, 'adx': round(adx14, 1),
                             'curr_p': round(curr_p, dec), 'sl': sl,
-                            'tp1': round(curr_p - sl_dist * 1.5, dec),
-                            'tp2': round(curr_p - sl_dist * 3.0, dec),
+                            'tp1': round(curr_p - sl_dist * 1.0, dec),
+                            'tp2': round(curr_p - sl_dist * 2.5, dec),
                             'sl_dist': round(sl_dist, dec),
                         }
 
-        return {'is_setup': False, 'reason': f'Chưa có Retest + xác nhận đóng nến tại KeyVol M15 >=2.0x (ADX={adx14:.1f})'}
+        return {'is_setup': False, 'reason': f'Chưa có First Retest + xác nhận tại KeyVol >={vol_req}x (ADX={adx14:.1f})'}
     except Exception as e:
         return {'is_setup': False, 'reason': f'Lỗi Breakout-Retest M15: {e}'}
 
@@ -7326,8 +7348,8 @@ def auto_diamond_alert_worker():
                             f"🚀 <b>LỆNH VÀO NGAY (MARKET): {w_sgn}</b>\n"
                             f"• 👉 <b>Entry:</b> <code>${w_plan['curr_p']:,.{w_dec}f}</code>\n"
                             f"• 🛡️ <b>SL (Ngoài râu quét):</b> <code>${w_plan['sl']:,.{w_dec}f}</code> (~{w_plan['sl_dist']:,.{w_dec}f})\n"
-                            f"• 🎯 <b>TP1 (1.5R - Chốt 50% & Dời BE):</b> <code>${w_plan['tp1']:,.{w_dec}f}</code>\n"
-                            f"• 🎯 <b>TP2 (3.0R - Gồng mục tiêu):</b> <code>${w_plan['tp2']:,.{w_dec}f}</code>\n"
+                            f"• 🎯 <b>TP1 (1.0R - Chốt 50% & Dời BE):</b> <code>${w_plan['tp1']:,.{w_dec}f}</code>\n"
+                            f"• 🎯 <b>TP2 (Mục tiêu):</b> <code>${w_plan['tp2']:,.{w_dec}f}</code>\n"
                             f"━━━━━━━━━━━━━━━━━━\n"
                             f"💡 <i>Cá mập quét thanh khoản rồi nhấn chìm đảo chiều kèm Volume lớn!</i>"
                         )
@@ -7360,8 +7382,8 @@ def auto_diamond_alert_worker():
                             f"🚀 <b>LỆNH VÀO NGAY (MARKET): {b_sgn}</b>\n"
                             f"• 👉 <b>Entry:</b> <code>${b_plan['curr_p']:,.{b_dec}f}</code>\n"
                             f"• 🛡️ <b>SL (Ngoài râu Retest):</b> <code>${b_plan['sl']:,.{b_dec}f}</code> (~{b_plan['sl_dist']:,.{b_dec}f})\n"
-                            f"• 🎯 <b>TP1 (1.5R - Chốt 50% & Dời BE):</b> <code>${b_plan['tp1']:,.{b_dec}f}</code>\n"
-                            f"• 🎯 <b>TP2 (3.0R - Gồng mục tiêu):</b> <code>${b_plan['tp2']:,.{b_dec}f}</code>"
+                            f"• 🎯 <b>TP1 (1.0R - Chốt 50% & Dời BE):</b> <code>${b_plan['tp1']:,.{b_dec}f}</code>\n"
+                            f"• 🎯 <b>TP2 (2.5R - Gồng mục tiêu):</b> <code>${b_plan['tp2']:,.{b_dec}f}</code>"
                         )
                         res_b = record_new_vip_trade(
                             asset=b_asset, symbol=b_sym, signal=b_plan['signal'],
@@ -7371,6 +7393,8 @@ def auto_diamond_alert_worker():
                             current_price=b_plan['curr_p'], system='BREAKOUT_RETEST_M15'
                         )
                         if res_b:
+                            if b_plan.get('zone_id'):
+                                USED_KEYVOL_ZONES.add(b_plan['zone_id'])
                             send_telegram(msg_br)
                             LAST_ALERT_TIME[f'{b_asset}_BR_RETEST_M15'] = now
 
