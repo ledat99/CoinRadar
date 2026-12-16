@@ -530,7 +530,7 @@ def record_new_vip_trade(asset, symbol, signal, entry_price, entry_stop, sl, tp1
 
     # BẮN LỆNH THẬT LÊN EXNESS MT5
     # Cho phép hệ thống M5 (M5_SCALP, MOMENTUM_M5) và Madrid Ribbon Swing (MADRID_H4, MADRID_D1) tự động vào lệnh trên Exness MT5!
-    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'BREAKOUT_RETEST_M15', 'MADRID_H4', 'MADRID_D1'}
+    MT5_AUTO_SYSTEMS = {'M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'BREAKOUT_RETEST_M15', 'ORDER_FLOW_BTC', 'MADRID_H4', 'MADRID_D1'}
     mt5_tp = 0.0 if system in ['MADRID_H4', 'MADRID_D1', 'MADRID_SWING'] else tp2
     placed_direct = False
     if system in MT5_AUTO_SYSTEMS:
@@ -1974,6 +1974,29 @@ def handle_check_entry_setups(chat_id=None):
                     reason = f"Đang giữ lệnh active | {reason}"
                 wait_list.append(f"• <b>BREAKOUT_RETEST_M15 {asset}:</b> {reason}")
 
+        # 5. ORDER FLOW & LIMIT WALL (BTC - OKX L2 + TAKER DELTA + OI/FUNDING)
+        has_act_of = any(t.get('symbol') == 'BTCUSDT' and t.get('system') == 'ORDER_FLOW_BTC' for t in active_trades)
+        try:
+            ofp = analyze_order_flow_btc()
+        except Exception as e_of:
+            wait_list.append(f"• <b>Order Flow BTC:</b> Lỗi ({e_of})")
+            ofp = None
+        if ofp:
+            if ofp.get('is_setup'):
+                rr_v = abs(ofp['tp2'] - ofp['curr_p']) / (ofp['sl_dist'] or 1.0)
+                blk = " ⚠️ <i>(Đang có lệnh active)</i>" if has_act_of else " ✅ <b>CÓ THỂ VÀO NGAY</b>"
+                ready_list.append(
+                    f"💧 <b>[ORDER_FLOW_BTC] {ofp['signal']}</b>{blk}\n"
+                    f"   • Tường Limit: <code>${ofp['wall_price']:,.1f}</code> (${ofp['wall_usd_m']:.2f}M, {ofp['wall_mult']}x) | Delta: {ofp['delta_pct']:+.1f}%\n"
+                    f"   • Entry: <code>${ofp['curr_p']:,.1f}</code> | SL: <code>${ofp['sl']:,.1f}</code>\n"
+                    f"   • TP1: <code>${ofp['tp1']:,.1f}</code> | TP2: <code>${ofp['tp2']:,.1f}</code> (R:R <code>1:{rr_v:.2f}</code>)"
+                )
+            else:
+                reason = ofp.get('reason', 'Chưa chạm tường Limit đủ dày')
+                if has_act_of:
+                    reason = f"Đang giữ lệnh active | {reason}"
+                wait_list.append(f"• <b>ORDER_FLOW_BTC:</b> {reason}")
+
         if ready_list:
             lines.append("🔥 <b>KÈO ĐỦ ĐIỀU KIỆN VÀO NGAY:</b>")
             lines.extend(ready_list)
@@ -2311,6 +2334,7 @@ def handle_trade_summary(chat_id=None):
             'MOMENTUM_M5': '🌊 Momentum Đột Biến M5',
             'WYCKOFF_M15': '🎭 Wyckoff Spring/UTAD (M15)',
             'BREAKOUT_RETEST_M15': '📐 Breakout-Retest KeyVol (M15)',
+            'ORDER_FLOW_BTC': '💧 Order Flow & Limit Wall (BTC)',
             'MADRID_H4': '🎀 Madrid Ribbon H4',
             'MADRID_D1': '📅 Madrid Ribbon D1',
             'MADRID_SWING': '🎀 Madrid Swing (Cũ)',
@@ -2319,7 +2343,7 @@ def handle_trade_summary(chat_id=None):
             'THUAN_TRAN_M30': '🥋 Thuận Trần M30',
             'H4_BREAKOUT': '⚡ H4 Lưỡng Lự',
         }
-        core_systems = ['M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'BREAKOUT_RETEST_M15', 'MADRID_H4', 'MADRID_D1']
+        core_systems = ['M5_SCALP', 'MOMENTUM_M5', 'WYCKOFF_M15', 'BREAKOUT_RETEST_M15', 'ORDER_FLOW_BTC', 'MADRID_H4', 'MADRID_D1']
         all_sys_keys = list(core_systems)
         for t in (history + active):
             s_k = t.get('system', 'M5_SCALP')
@@ -6472,6 +6496,147 @@ def analyze_wyckoff_m15_plan(asset):
         return {'is_setup': False, 'reason': f'Lỗi Wyckoff M15: {e}'}
 
 
+def analyze_order_flow_btc():
+    """
+    PHƯƠNG PHÁP ORDER FLOW THEO DÒNG TIỀN & THANH KHOẢN (BTC - OKX FUTURES L2 + TAKER DELTA + OI/FUNDING):
+    - Đọc 400 mức Bid/Ask trên sổ lệnh OKX BTC-USDT-SWAP, gom thành các cụm $50 để tìm Tường Buy/Sell Limit lớn.
+    - Đọc 200 giao dịch Taker gần nhất (Taker Buy vs Sell Delta %), Open Interest (USD) & Funding Rate (%).
+    - Khi giá áp sát Tường Limit dày (>= 2.5x TB cụm) + có nến M5 phản ứng chững lại/hấp thụ + dòng tiền Taker ủng hộ -> vào lệnh!
+    """
+    try:
+        def _okx_get(url):
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=6) as r:
+                return json.loads(r.read().decode())
+
+        books_d = _okx_get("https://www.okx.com/api/v5/market/books?instId=BTC-USDT-SWAP&sz=400")
+        trades_d = _okx_get("https://www.okx.com/api/v5/market/trades?instId=BTC-USDT-SWAP&limit=200")
+        oi_d = _okx_get("https://www.okx.com/api/v5/public/open-interest?instType=SWAP&instId=BTC-USDT-SWAP")
+        fund_d = _okx_get("https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP")
+
+        if not books_d.get('data'):
+            return {'is_setup': False, 'reason': 'Không lấy được Order Book OKX'}
+
+        bids = books_d['data'][0].get('bids', [])
+        asks = books_d['data'][0].get('asks', [])
+        if not bids or not asks:
+            return {'is_setup': False, 'reason': 'Order Book rỗng'}
+
+        best_bid = float(bids[0][0])
+        best_ask = float(asks[0][0])
+        curr_p = (best_bid + best_ask) / 2.0
+
+        # 1 contract BTC-USDT-SWAP = 0.01 BTC
+        bucket_step = 50.0
+        bid_buckets = {}
+        ask_buckets = {}
+        total_bid_usd = 0.0
+        total_ask_usd = 0.0
+
+        for row in bids:
+            px, sz = float(row[0]), float(row[1])
+            if px < curr_p * 0.98:
+                continue
+            usd = px * sz * 0.01
+            total_bid_usd += usd
+            b_key = round((px // bucket_step) * bucket_step, 1)
+            bid_buckets[b_key] = bid_buckets.get(b_key, 0.0) + usd
+
+        for row in asks:
+            px, sz = float(row[0]), float(row[1])
+            if px > curr_p * 1.02:
+                continue
+            usd = px * sz * 0.01
+            total_ask_usd += usd
+            a_key = round((px // bucket_step) * bucket_step, 1)
+            ask_buckets[a_key] = ask_buckets.get(a_key, 0.0) + usd
+
+        avg_bid_cluster = (sum(bid_buckets.values()) / len(bid_buckets)) if bid_buckets else 1.0
+        avg_ask_cluster = (sum(ask_buckets.values()) / len(ask_buckets)) if ask_buckets else 1.0
+
+        max_bid_px, max_bid_usd = max(bid_buckets.items(), key=lambda x: x[1]) if bid_buckets else (curr_p, 0.0)
+        max_ask_px, max_ask_usd = max(ask_buckets.items(), key=lambda x: x[1]) if ask_buckets else (curr_p, 0.0)
+
+        bid_mult = round(max_bid_usd / max(1.0, avg_bid_cluster), 2)
+        ask_mult = round(max_ask_usd / max(1.0, avg_ask_cluster), 2)
+        imbalance = round(total_bid_usd / max(1.0, total_ask_usd), 2)
+
+        # Taker Buy/Sell Delta
+        buy_usd, sell_usd = 0.0, 0.0
+        for tr in trades_d.get('data', []):
+            px, sz = float(tr['px']), float(tr['sz'])
+            val = px * sz * 0.01
+            if tr.get('side') == 'buy':
+                buy_usd += val
+            else:
+                sell_usd += val
+        tot_flow = buy_usd + sell_usd
+        delta_pct = round(((buy_usd - sell_usd) / tot_flow * 100.0), 1) if tot_flow > 0 else 0.0
+
+        oi_usd_b = round(float(oi_d['data'][0]['oiUsd']) / 1e9, 2) if oi_d.get('data') else 0.0
+        fund_pct = round(float(fund_d['data'][0]['fundingRate']) * 100.0, 4) if fund_d.get('data') else 0.0
+
+        # Kiểm tra phản ứng nến M5 gần nhất
+        kl5 = get_binance_klines('BTCUSDT', '5m', 10)
+        m5_bull_react, m5_bear_react = False, False
+        if kl5 and len(kl5) >= 2:
+            c1 = kl5[1]
+            o1, h1, l1, cl1 = float(c1[1]), float(c1[2]), float(c1[3]), float(c1[4])
+            rng1 = max(1e-9, h1 - l1)
+            lw = min(o1, cl1) - l1
+            uw = h1 - max(o1, cl1)
+            m5_bull_react = (cl1 >= o1) or (lw / rng1 >= 0.40)
+            m5_bear_react = (cl1 <= o1) or (uw / rng1 >= 0.40)
+
+        dist_bid_pct = (curr_p - max_bid_px) / curr_p * 100.0
+        dist_ask_pct = (max_ask_px - curr_p) / curr_p * 100.0
+
+        # Tín hiệu LONG tại Tường Buy Limit
+        if (0.0 <= dist_bid_pct <= 0.35) and (bid_mult >= 2.5 or imbalance >= 1.35) and m5_bull_react and delta_pct > -15.0:
+            sl = round(max_bid_px - 120.0, 1)
+            sl_dist = max(120.0, round(curr_p - sl, 1))
+            sl = round(curr_p - sl_dist, 1)
+            return {
+                'is_setup': True, 'asset': 'BTC', 'signal': 'LONG',
+                'curr_p': round(curr_p, 1), 'sl': sl,
+                'tp1': round(curr_p + sl_dist * 1.2, 1),
+                'tp2': round(curr_p + sl_dist * 2.5, 1),
+                'sl_dist': sl_dist,
+                'wall_price': max_bid_px, 'wall_usd_m': round(max_bid_usd / 1e6, 2), 'wall_mult': bid_mult,
+                'opp_wall_price': max_ask_px, 'opp_wall_usd_m': round(max_ask_usd / 1e6, 2),
+                'imbalance': imbalance, 'delta_pct': delta_pct,
+                'oi_b': oi_usd_b, 'fund_pct': fund_pct
+            }
+
+        # Tín hiệu SHORT tại Tường Sell Limit
+        if (0.0 <= dist_ask_pct <= 0.35) and (ask_mult >= 2.5 or imbalance <= 0.74) and m5_bear_react and delta_pct < 15.0:
+            sl = round(max_ask_px + 120.0, 1)
+            sl_dist = max(120.0, round(sl - curr_p, 1))
+            sl = round(curr_p + sl_dist, 1)
+            return {
+                'is_setup': True, 'asset': 'BTC', 'signal': 'SHORT',
+                'curr_p': round(curr_p, 1), 'sl': sl,
+                'tp1': round(curr_p - sl_dist * 1.2, 1),
+                'tp2': round(curr_p - sl_dist * 2.5, 1),
+                'sl_dist': sl_dist,
+                'wall_price': max_ask_px, 'wall_usd_m': round(max_ask_usd / 1e6, 2), 'wall_mult': ask_mult,
+                'opp_wall_price': max_bid_px, 'opp_wall_usd_m': round(max_bid_usd / 1e6, 2),
+                'imbalance': imbalance, 'delta_pct': delta_pct,
+                'oi_b': oi_usd_b, 'fund_pct': fund_pct
+            }
+
+        return {
+            'is_setup': False,
+            'reason': (
+                f"BidWall ${max_bid_px:,.0f} ({bid_mult}x, ${max_bid_usd/1e6:.2f}M) | "
+                f"AskWall ${max_ask_px:,.0f} ({ask_mult}x, ${max_ask_usd/1e6:.2f}M) | "
+                f"Imb={imbalance} | Delta={delta_pct:+.1f}% | OI=${oi_usd_b}B | Fund={fund_pct:+.4f}%"
+            )
+        }
+    except Exception as e:
+        return {'is_setup': False, 'reason': f'Lỗi Order Flow BTC: {e}'}
+
+
 USED_KEYVOL_ZONES = set()
 
 def analyze_breakout_retest_m15(asset):
@@ -7344,6 +7509,36 @@ def auto_diamond_alert_worker():
                                 USED_KEYVOL_ZONES.add(b_plan['zone_id'])
                             send_telegram(msg_br)
                             LAST_ALERT_TIME[f'{b_asset}_BR_RETEST_M15'] = now
+
+            # 15. HỆ THỐNG ORDER FLOW THEO DÒNG TIỀN & TƯỜNG LIMIT (BTC - OKX L2 + TAKER DELTA + OI/FUNDING)
+            has_active_of = any(t.get('symbol') == 'BTCUSDT' and t.get('system') == 'ORDER_FLOW_BTC' for t in active_trades)
+            if not has_active_of and (now - LAST_ALERT_TIME.get('BTC_ORDER_FLOW', 0) > 1800):
+                of_plan = analyze_order_flow_btc()
+                if of_plan and of_plan.get('is_setup'):
+                    of_sgn = "🟢 LONG (HẤP THỤ TƯỜNG BUY LIMIT)" if of_plan['signal'] == 'LONG' else "🔴 SHORT (DỘI TƯỜNG SELL LIMIT)"
+                    msg_of = (
+                        f"💧 <b>[ORDER FLOW & THANH KHOẢN BTC (OKX FUTURES)]</b> 💧\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🧱 <b>Tường Limit dày:</b> <code>${of_plan['wall_price']:,.1f}</code> (~<b>${of_plan['wall_usd_m']:.2f}M</b> | Gấp <b>{of_plan['wall_mult']}x</b> TB)\n"
+                        f"⚖️ <b>Book Imbalance (Bid/Ask):</b> <b>{of_plan['imbalance']}x</b> | <b>Taker Delta:</b> <b>{of_plan['delta_pct']:+.1f}%</b>\n"
+                        f"📊 <b>Open Interest:</b> <b>${of_plan['oi_b']}B</b> | <b>Funding:</b> <code>{of_plan['fund_pct']:+.4f}%</code>\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🚀 <b>LỆNH VÀO NGAY (MARKET): {of_sgn}</b>\n"
+                        f"• 👉 <b>Entry:</b> <code>${of_plan['curr_p']:,.1f}</code>\n"
+                        f"• 🛡️ <b>SL (Sau tường Limit):</b> <code>${of_plan['sl']:,.1f}</code> (~{of_plan['sl_dist']:,.1f} USD)\n"
+                        f"• 🎯 <b>TP1 (1.2R - Chốt 50% & Dời BE):</b> <code>${of_plan['tp1']:,.1f}</code>\n"
+                        f"• 🎯 <b>TP2 (2.5R - Gồng mục tiêu):</b> <code>${of_plan['tp2']:,.1f}</code>"
+                    )
+                    res_of = record_new_vip_trade(
+                        asset='BTC', symbol='BTCUSDT', signal=of_plan['signal'],
+                        entry_price=of_plan['curr_p'], entry_stop=of_plan['curr_p'],
+                        sl=of_plan['sl'], tp1=of_plan['tp1'], tp2=of_plan['tp2'],
+                        sl_dist=of_plan['sl_dist'],
+                        current_price=of_plan['curr_p'], system='ORDER_FLOW_BTC'
+                    )
+                    if res_of:
+                        send_telegram(msg_of)
+                        LAST_ALERT_TIME['BTC_ORDER_FLOW'] = now
 
             # 12. QUÉT TỰ ĐỘNG 2 LUỒNG ĐỘC LẬP MADRID RIBBON: H4 & D1 (CHỐNG SIDEWAY - GỒNG KHÔNG GIỚI HẠN TP)
             for mr_asset, mr_sym, mr_dec in [('GOLD', 'XAUUSD', 2), ('BTC', 'BTCUSDT', 1)]:
