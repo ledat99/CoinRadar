@@ -6588,13 +6588,19 @@ def analyze_order_flow_btc():
             m5_bull_react = (cl1 >= o1) or (lw / rng1 >= 0.40)
             m5_bear_react = (cl1 <= o1) or (uw / rng1 >= 0.40)
 
+        # Tính ATR M15 để đặt SL rộng ra ngoài toàn bộ Vùng Flow (tránh bị râu quét ngắn)
+        kl15 = get_binance_klines('BTCUSDT', '15m', 20)
+        atr15 = (sum(float(x[2]) - float(x[3]) for x in kl15[1:15]) / 14.0) if (kl15 and len(kl15) >= 15) else 250.0
+        flow_buf = max(220.0, round(atr15 * 1.2, 1), round(curr_p * 0.005, 1))
+        min_flow_sl = max(280.0, round(atr15 * 1.5, 1), round(curr_p * 0.0065, 1))
+
         dist_bid_pct = (curr_p - max_bid_px) / curr_p * 100.0
         dist_ask_pct = (max_ask_px - curr_p) / curr_p * 100.0
 
-        # Tín hiệu LONG tại Tường Buy Limit
-        if (0.0 <= dist_bid_pct <= 0.35) and (bid_mult >= 2.5 or imbalance >= 1.35) and m5_bull_react and delta_pct > -15.0:
-            sl = round(max_bid_px - 120.0, 1)
-            sl_dist = max(120.0, round(curr_p - sl, 1))
+        # Tín hiệu LONG tại Tường Buy Limit (SL đặt ngoài vùng Flow đủ rộng)
+        if (0.0 <= dist_bid_pct <= 0.45) and (bid_mult >= 2.5 or imbalance >= 1.35) and m5_bull_react and delta_pct > -15.0:
+            sl_wall = round(max_bid_px - flow_buf, 1)
+            sl_dist = max(min_flow_sl, round(curr_p - sl_wall, 1))
             sl = round(curr_p - sl_dist, 1)
             return {
                 'is_setup': True, 'asset': 'BTC', 'signal': 'LONG',
@@ -6608,10 +6614,10 @@ def analyze_order_flow_btc():
                 'oi_b': oi_usd_b, 'fund_pct': fund_pct
             }
 
-        # Tín hiệu SHORT tại Tường Sell Limit
-        if (0.0 <= dist_ask_pct <= 0.35) and (ask_mult >= 2.5 or imbalance <= 0.74) and m5_bear_react and delta_pct < 15.0:
-            sl = round(max_ask_px + 120.0, 1)
-            sl_dist = max(120.0, round(sl - curr_p, 1))
+        # Tín hiệu SHORT tại Tường Sell Limit (SL đặt ngoài vùng Flow đủ rộng)
+        if (0.0 <= dist_ask_pct <= 0.45) and (ask_mult >= 2.5 or imbalance <= 0.74) and m5_bear_react and delta_pct < 15.0:
+            sl_wall = round(max_ask_px + flow_buf, 1)
+            sl_dist = max(min_flow_sl, round(sl_wall - curr_p, 1))
             sl = round(curr_p + sl_dist, 1)
             return {
                 'is_setup': True, 'asset': 'BTC', 'signal': 'SHORT',
