@@ -445,6 +445,11 @@ def run_bridge():
                         continue
 
                     if action == 'OPEN_ORDER':
+                        bot_state = redis_get_json('coinradar:bot_active_status', {'active': True})
+                        if isinstance(bot_state, dict) and not bot_state.get('active', True):
+                            print(f"⏸️ [Bridge] Bot đang TẮT trên Telegram -> bỏ qua {item_id}")
+                            executed_order_ids.add(item_id)
+                            continue
                         asset = item.get('asset')
                         signal = item.get('signal')
                         entry_p = item.get('entry_p')
